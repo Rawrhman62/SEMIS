@@ -1,11 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth_mocks/firebase_auth_mocks.dart';
+
 import 'package:semis_flutter/models/auth_user.dart';
 import 'package:semis_flutter/screens/login_screen.dart';
 import 'package:semis_flutter/services/auth_service.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   setUp(() {
     FlutterSecureStorage.setMockInitialValues({});
   });
@@ -32,6 +38,7 @@ void main() {
       expect(fromJson.email, 'budi@gmail.com');
       expect(fromJson.photoUrl, 'https://example.com/photo.jpg');
       expect(fromJson.accessToken, 'access-token-xyz');
+      expect(fromJson.idToken, 'id-token-xyz');
       expect(fromJson.hasDriveScope, true);
       expect(fromJson.isOffline, false);
     });
@@ -47,37 +54,23 @@ void main() {
       );
 
       final offlineUser = user.copyWith(isOffline: true);
+
       expect(offlineUser.isOffline, true);
       expect(offlineUser.email, 'peternak@gmail.com');
       expect(offlineUser.hasDriveScope, true);
     });
   });
 
-  group('US-01: AuthService Logic & Acceptance Criteria Tests', () {
-    test('AC 3: Scope Denial returns AuthStatus.permissionDenied with clear explanation',
-        () async {
-      final result = await AuthService.instance.signInWithGoogle(
-        simulateScopeDenial: true,
-      );
-
-      expect(result.status, AuthStatus.permissionDenied);
-      expect(
-        result.message.contains('Izin akses Google Drive ditolak'),
-        true,
-      );
-      expect(
-        result.message.contains('izin Google Drive untuk menyimpan'),
-        true,
-      );
-    });
-
+  group('US-01: AuthService Logic Tests', () {
     test('AC 2: Offline Authentication without session returns offlineNoSession',
         () async {
       await AuthService.instance.clearSession();
+
       final result = await AuthService.instance.signInOffline();
 
       expect(result.status, AuthStatus.offlineNoSession);
       expect(result.isSuccess, false);
+      expect(result.user, isNull);
     });
 
     test('AC 2: Offline Authentication with valid session succeeds', () async {
@@ -91,38 +84,97 @@ void main() {
       );
 
       await AuthService.instance.saveSession(user);
+
       final result = await AuthService.instance.signInOffline();
 
       expect(result.status, AuthStatus.offlineSuccess);
       expect(result.isSuccess, true);
       expect(result.user?.isOffline, true);
       expect(result.user?.name, 'Pak Ahmad');
+      expect(result.user?.email, 'ahmad@peternakan.id');
+    });
+
+    test('AC: AuthUser session can be cleared', () async {
+      final user = AuthUser(
+        id: 'user-clear-1',
+        name: 'Pak Budi',
+        email: 'budi@gmail.com',
+        loggedInAt: DateTime.now(),
+      );
+
+      await AuthService.instance.saveSession(user);
+      await AuthService.instance.clearSession();
+
+      final savedUser = await AuthService.instance.getSavedSession();
+
+      expect(savedUser, isNull);
     });
   });
 
   group('US-01: LoginScreen Widget Tests', () {
-    testWidgets('AC 1 & UI: Sign in with Google button is displayed',
+    testWidgets('Login screen displays SEMIS branding and login options',
         (WidgetTester tester) async {
       tester.view.physicalSize = const Size(1080, 2200);
       tester.view.devicePixelRatio = 1.0;
-      addTearDown(() => tester.view.resetPhysicalSize());
+
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
 
       await tester.pumpWidget(
         MaterialApp(
           home: LoginScreen(onLogin: () {}),
         ),
       );
+
+      // Menunggu proses inisialisasi layar.
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
 
-      // Verify branding and title
       expect(find.text('SEMIS'), findsOneWidget);
-      expect(find.text('Sistem Informasi Silsilah & Pemuliaan Domba'),
-          findsOneWidget);
 
-      // Verify Google Sign-In Button
-      expect(find.text('Sign in with Google'), findsOneWidget);
+      expect(
+        find.text('Sistem Informasi Silsilah & Pemuliaan Domba'),
+        findsOneWidget,
+      );
+
+      expect(find.text('Masuk dengan Google'), findsOneWidget);
+      expect(find.text('Email'), findsOneWidget);
+      expect(find.text('Password'), findsOneWidget);
+      expect(find.text('Masuk'), findsOneWidget);
+
       expect(find.byType(OutlinedButton), findsWidgets);
+    });
+
+    testWidgets('Login screen can switch to registration mode',
+        (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1080, 2200);
+      tester.view.devicePixelRatio = 1.0;
+
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: LoginScreen(onLogin: () {}),
+        ),
+      );
+
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      await tester.tap(
+        find.text('Belum punya akun? Daftar sekarang'),
+      );
+
+      await tester.pumpAndSettle();
+
+      expect(find.text('Buat Akun SEMIS'), findsOneWidget);
+      expect(find.text('Nama lengkap'), findsOneWidget);
+      expect(find.text('Daftar Sekarang'), findsOneWidget);
     });
   });
 }
-

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 import '../models/livestock.dart';
@@ -9,7 +10,8 @@ import '../services/sync_service.dart';
 class SheepScreen extends StatefulWidget {
   const SheepScreen({super.key});
 
-  static Future<void> showAddDialog(BuildContext context, [VoidCallback? onSaved]) async {
+  static Future<void> showAddDialog(BuildContext context,
+      [VoidCallback? onSaved]) async {
     final result = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -31,6 +33,7 @@ class _SheepScreenState extends State<SheepScreen> {
   String? _filterStatus;
   List<Livestock> _livestock = [];
   bool _isLoading = true;
+  String? _loadError;
 
   static const _speciesFilterOptions = ['Domba', 'Kambing', 'Sapi', 'Kerbau'];
   static const _statusFilterOptions = ['Sehat', 'Sakit', 'Pantau'];
@@ -53,29 +56,47 @@ class _SheepScreenState extends State<SheepScreen> {
   }
 
   Future<void> _loadData() async {
-    setState(() => _isLoading = true);
-    final data = await DatabaseHelper.instance.getAllLivestock();
-    if (mounted) setState(() { _livestock = data; _isLoading = false; });
+    if (mounted) {
+      setState(() {
+        _isLoading = true;
+        _loadError = null;
+      });
+    }
+    try {
+      final data = await DatabaseHelper.instance.getAllLivestock();
+      if (mounted) setState(() => _livestock = data);
+    } catch (error, stackTrace) {
+      debugPrint('[SheepScreen] Gagal memuat data: $error\n$stackTrace');
+      if (mounted) {
+        setState(
+            () => _loadError = 'Data ternak gagal dimuat. Coba muat ulang.');
+      }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
   }
 
   List<Livestock> get _filtered => _livestock.where((s) {
-    final q = _query.toLowerCase();
-    final matchQuery = q.isEmpty ||
-        s.name.toLowerCase().contains(q) ||
-        s.id.toLowerCase().contains(q) ||
-        s.species.toLowerCase().contains(q) ||
-        s.breed.toLowerCase().contains(q);
-    final matchSpecies = _filterSpecies == null || s.species == _filterSpecies;
-    final matchStatus = _filterStatus == null || s.healthStatus == _filterStatus;
-    return matchQuery && matchSpecies && matchStatus;
-  }).toList();
+        final q = _query.toLowerCase();
+        final matchQuery = q.isEmpty ||
+            s.name.toLowerCase().contains(q) ||
+            s.id.toLowerCase().contains(q) ||
+            s.species.toLowerCase().contains(q) ||
+            s.breed.toLowerCase().contains(q);
+        final matchSpecies =
+            _filterSpecies == null || s.species == _filterSpecies;
+        final matchStatus =
+            _filterStatus == null || s.healthStatus == _filterStatus;
+        return matchQuery && matchSpecies && matchStatus;
+      }).toList();
 
   Future<void> _showForm([Livestock? existing]) async {
     final result = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => _LivestockForm(existing: existing, allLivestock: _livestock),
+      builder: (_) =>
+          _LivestockForm(existing: existing, allLivestock: _livestock),
     );
     if (result == true) await _loadData();
   }
@@ -107,11 +128,15 @@ class _SheepScreenState extends State<SheepScreen> {
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const Text('Hapus Ternak'),
-        content: Text('Hapus "${item.name}" (${item.id})? Data tidak akan hilang permanen dan akan disinkronkan ke Drive.'),
+        content: Text(
+            'Hapus "${item.name}" (${item.id})? Data tidak akan hilang permanen dan akan disinkronkan ke Drive.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Batal')),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: const Color(0xFFDC2626)),
+            style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFFDC2626)),
             onPressed: () => Navigator.pop(ctx, true),
             child: const Text('Hapus'),
           ),
@@ -121,13 +146,14 @@ class _SheepScreenState extends State<SheepScreen> {
 
     if (confirmed == true) {
       await DatabaseHelper.instance.softDeleteLivestock(item.id);
-      if (AuthService.instance.isOnlineNotifier.value) {
+      if (!kIsWeb && AuthService.instance.isOnlineNotifier.value) {
         SyncService.instance.triggerManualSync();
       }
       await _loadData();
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Data dihapus dan ditandai sinkronisasi.')),
+        const SnackBar(
+            content: Text('Data dihapus dan ditandai sinkronisasi.')),
       );
     }
   }
@@ -168,7 +194,8 @@ class _SheepScreenState extends State<SheepScreen> {
                             SizedBox(height: 2),
                             Text(
                               'Katalog & status rekam medis',
-                              style: TextStyle(color: Color(0xFF718276), fontSize: 12),
+                              style: TextStyle(
+                                  color: Color(0xFF718276), fontSize: 12),
                             ),
                           ],
                         ),
@@ -178,8 +205,10 @@ class _SheepScreenState extends State<SheepScreen> {
                           label: const Text('Tambah'),
                           style: FilledButton.styleFrom(
                             backgroundColor: const Color(0xFF14532D),
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 14, vertical: 10),
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14)),
                           ),
                         ),
                       ],
@@ -191,14 +220,17 @@ class _SheepScreenState extends State<SheepScreen> {
                     TextField(
                       onChanged: (v) => setState(() => _query = v),
                       decoration: InputDecoration(
-                        prefixIcon: const Icon(Icons.search, color: Color(0xFF14532D)),
+                        prefixIcon:
+                            const Icon(Icons.search, color: Color(0xFF14532D)),
                         hintText: 'Cari nama, ID, atau ras domba...',
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 12),
                         filled: true,
                         fillColor: Colors.white,
                         enabledBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(16),
-                          borderSide: const BorderSide(color: Color(0xFFE4ECE4)),
+                          borderSide:
+                              const BorderSide(color: Color(0xFFE4ECE4)),
                         ),
                       ),
                     ),
@@ -211,7 +243,8 @@ class _SheepScreenState extends State<SheepScreen> {
                             hint: 'Semua Jenis',
                             value: _filterSpecies,
                             options: _speciesFilterOptions,
-                            onChanged: (v) => setState(() => _filterSpecies = v),
+                            onChanged: (v) =>
+                                setState(() => _filterSpecies = v),
                           ),
                         ),
                         const SizedBox(width: 10),
@@ -230,7 +263,10 @@ class _SheepScreenState extends State<SheepScreen> {
                       children: [
                         Text(
                           '${_filtered.length} ekor terdaftar',
-                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF48604E)),
+                          style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13,
+                              color: Color(0xFF48604E)),
                         ),
                         const Spacer(),
                         ValueListenableBuilder<bool>(
@@ -238,9 +274,16 @@ class _SheepScreenState extends State<SheepScreen> {
                           builder: (_, refreshing, __) => refreshing
                               ? const Row(
                                   children: [
-                                    SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 2)),
+                                    SizedBox(
+                                        width: 12,
+                                        height: 12,
+                                        child: CircularProgressIndicator(
+                                            strokeWidth: 2)),
                                     SizedBox(width: 6),
-                                    Text('Memperbarui...', style: TextStyle(fontSize: 11, color: Color(0xFF718276))),
+                                    Text('Memperbarui...',
+                                        style: TextStyle(
+                                            fontSize: 11,
+                                            color: Color(0xFF718276))),
                                   ],
                                 )
                               : const SizedBox.shrink(),
@@ -254,24 +297,41 @@ class _SheepScreenState extends State<SheepScreen> {
               Expanded(
                 child: _isLoading
                     ? const Center(child: CircularProgressIndicator())
-                    : _filtered.isEmpty
-                        ? _buildEmptyState()
-                        : RefreshIndicator(
-                            onRefresh: () async {
-                              await SyncService.instance.triggerBackgroundRefresh();
-                              await _loadData();
-                            },
-                            child: ListView.builder(
-                              padding: EdgeInsets.fromLTRB(hPad, 0, hPad, 24),
-                              itemCount: _filtered.length,
-                              itemBuilder: (_, i) => _LivestockCard(
-                                livestock: _filtered[i],
-                                onTap: () => _showDetail(_filtered[i]),
-                                onEdit: () => _showForm(_filtered[i]),
-                                onDelete: () => _confirmDelete(context, _filtered[i]),
+                    : _loadError != null
+                        ? Center(
+                            child: Padding(
+                                padding: const EdgeInsets.all(24),
+                                child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(_loadError!,
+                                          textAlign: TextAlign.center),
+                                      TextButton.icon(
+                                          onPressed: _loadData,
+                                          icon: const Icon(Icons.refresh),
+                                          label: const Text('Coba lagi'))
+                                    ])))
+                        : _filtered.isEmpty
+                            ? _buildEmptyState()
+                            : RefreshIndicator(
+                                onRefresh: () async {
+                                  await SyncService.instance
+                                      .triggerBackgroundRefresh();
+                                  await _loadData();
+                                },
+                                child: ListView.builder(
+                                  padding:
+                                      EdgeInsets.fromLTRB(hPad, 0, hPad, 24),
+                                  itemCount: _filtered.length,
+                                  itemBuilder: (_, i) => _LivestockCard(
+                                    livestock: _filtered[i],
+                                    onTap: () => _showDetail(_filtered[i]),
+                                    onEdit: () => _showForm(_filtered[i]),
+                                    onDelete: () =>
+                                        _confirmDelete(context, _filtered[i]),
+                                  ),
+                                ),
                               ),
-                            ),
-                          ),
               ),
             ],
           ),
@@ -289,13 +349,21 @@ class _SheepScreenState extends State<SheepScreen> {
               Container(
                 width: 72,
                 height: 72,
-                decoration: const BoxDecoration(color: Color(0xFFF1F5F9), shape: BoxShape.circle),
-                child: const Icon(Icons.pets_rounded, size: 36, color: Color(0xFF94A3B8)),
+                decoration: const BoxDecoration(
+                    color: Color(0xFFF1F5F9), shape: BoxShape.circle),
+                child: const Icon(Icons.pets_rounded,
+                    size: 36, color: Color(0xFF94A3B8)),
               ),
               const SizedBox(height: 14),
-              const Text('Tidak ada domba yang cocok', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF334155))),
+              const Text('Tidak ada domba yang cocok',
+                  style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 15,
+                      color: Color(0xFF334155))),
               const SizedBox(height: 4),
-              const Text('Coba reset filter atau gunakan kata kunci lain.', textAlign: TextAlign.center, style: TextStyle(color: Color(0xFF64748B), fontSize: 12)),
+              const Text('Coba reset filter atau gunakan kata kunci lain.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Color(0xFF64748B), fontSize: 12)),
             ],
           ),
         ),
@@ -321,7 +389,10 @@ class _OfflineBanner extends StatelessWidget {
             Expanded(
               child: Text(
                 'Mode Offline — Data tersimpan di SQLite lokal',
-                style: TextStyle(fontSize: 11, color: Colors.white, fontWeight: FontWeight.bold),
+                style: TextStyle(
+                    fontSize: 11,
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold),
               ),
             ),
           ]),
@@ -359,14 +430,19 @@ class _FilterDropdown extends StatelessWidget {
         child: DropdownButton<String?>(
           value: value,
           isExpanded: true,
-          hint: Text(hint, style: const TextStyle(fontSize: 12, color: Color(0xFF718276))),
-          style: const TextStyle(fontSize: 12, color: Color(0xFF163321), fontWeight: FontWeight.w600),
+          hint: Text(hint,
+              style: const TextStyle(fontSize: 12, color: Color(0xFF718276))),
+          style: const TextStyle(
+              fontSize: 12,
+              color: Color(0xFF163321),
+              fontWeight: FontWeight.w600),
           items: [
             DropdownMenuItem<String?>(
               value: null,
               child: Text(hint, style: const TextStyle(fontSize: 12)),
             ),
-            ...options.map((o) => DropdownMenuItem<String?>(value: o, child: Text(o))),
+            ...options.map(
+                (o) => DropdownMenuItem<String?>(value: o, child: Text(o))),
           ],
           onChanged: onChanged,
         ),
@@ -387,8 +463,10 @@ class _SyncStatusBar extends StatelessWidget {
         builder: (_, isSyncing, __) => ValueListenableBuilder<DateTime?>(
           valueListenable: SyncService.instance.lastSyncedAt,
           builder: (_, lastSync, __) {
-            final bgColor = isOnline ? const Color(0xFFDCFCE7) : const Color(0xFFFFF3CD);
-            final textColor = isOnline ? const Color(0xFF166534) : const Color(0xFF856404);
+            final bgColor =
+                isOnline ? const Color(0xFFDCFCE7) : const Color(0xFFFFF3CD);
+            final textColor =
+                isOnline ? const Color(0xFF166534) : const Color(0xFF856404);
             final icon = isSyncing
                 ? Icons.sync_rounded
                 : isOnline
@@ -401,7 +479,8 @@ class _SyncStatusBar extends StatelessWidget {
             } else if (!isOnline) {
               label = 'Mode Offline — Data tersimpan aman lokal';
             } else if (lastSync != null) {
-              final time = '${lastSync.hour.toString().padLeft(2,'0')}:${lastSync.minute.toString().padLeft(2,'0')}';
+              final time =
+                  '${lastSync.hour.toString().padLeft(2, '0')}:${lastSync.minute.toString().padLeft(2, '0')}';
               label = 'Tersinkronkan pukul $time WIB';
             } else {
               label = 'Online — Google Drive Terhubung';
@@ -409,7 +488,8 @@ class _SyncStatusBar extends StatelessWidget {
 
             return Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-              decoration: BoxDecoration(color: bgColor, borderRadius: BorderRadius.circular(12)),
+              decoration: BoxDecoration(
+                  color: bgColor, borderRadius: BorderRadius.circular(12)),
               child: Row(children: [
                 Icon(icon, size: 15, color: textColor),
                 const SizedBox(width: 8),
@@ -418,13 +498,21 @@ class _SyncStatusBar extends StatelessWidget {
                     label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 11, color: textColor, fontWeight: FontWeight.bold),
+                    style: TextStyle(
+                        fontSize: 11,
+                        color: textColor,
+                        fontWeight: FontWeight.bold),
                   ),
                 ),
                 if (isOnline && !isSyncing) ...[
                   GestureDetector(
                     onTap: () => SyncService.instance.triggerManualSync(),
-                    child: Text('Sync', style: TextStyle(fontSize: 11, color: textColor, fontWeight: FontWeight.bold, decoration: TextDecoration.underline)),
+                    child: Text('Sync',
+                        style: TextStyle(
+                            fontSize: 11,
+                            color: textColor,
+                            fontWeight: FontWeight.bold,
+                            decoration: TextDecoration.underline)),
                   ),
                 ]
               ]),
@@ -462,7 +550,9 @@ class _LivestockCard extends StatelessWidget {
         color: Colors.white,
         borderRadius: BorderRadius.circular(20),
         border: Border.all(
-          color: isPending ? const Color(0xFFFFD700).withValues(alpha: 0.6) : const Color(0xFFE4ECE4),
+          color: isPending
+              ? const Color(0xFFFFD700).withValues(alpha: 0.6)
+              : const Color(0xFFE4ECE4),
           width: 0.9,
         ),
         boxShadow: [
@@ -491,7 +581,8 @@ class _LivestockCard extends StatelessWidget {
                         color: const Color(0xFFDCFCE7),
                         borderRadius: BorderRadius.circular(15),
                       ),
-                      child: const Icon(Icons.pets_rounded, color: Color(0xFF14532D), size: 24),
+                      child: const Icon(Icons.pets_rounded,
+                          color: Color(0xFF14532D), size: 24),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -505,19 +596,26 @@ class _LivestockCard extends StatelessWidget {
                                   livestock.name,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: Color(0xFF163321)),
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 16,
+                                      color: Color(0xFF163321)),
                                 ),
                               ),
                               const SizedBox(width: 6),
                               Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 6, vertical: 2),
                                 decoration: BoxDecoration(
                                   color: const Color(0xFFF1F5F9),
                                   borderRadius: BorderRadius.circular(6),
                                 ),
                                 child: Text(
                                   livestock.id,
-                                  style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF64748B)),
+                                  style: const TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.bold,
+                                      color: Color(0xFF64748B)),
                                 ),
                               ),
                             ],
@@ -527,7 +625,8 @@ class _LivestockCard extends StatelessWidget {
                             '${livestock.breed} (${livestock.species})',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(color: Color(0xFF718276), fontSize: 12),
+                            style: const TextStyle(
+                                color: Color(0xFF718276), fontSize: 12),
                           ),
                         ],
                       ),
@@ -535,9 +634,16 @@ class _LivestockCard extends StatelessWidget {
                     if (isPending)
                       Container(
                         margin: const EdgeInsets.only(right: 4),
-                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                        decoration: BoxDecoration(color: const Color(0xFFFFF3CD), borderRadius: BorderRadius.circular(8)),
-                        child: const Text('pending', style: TextStyle(fontSize: 10, color: Color(0xFF856404), fontWeight: FontWeight.bold)),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 7, vertical: 3),
+                        decoration: BoxDecoration(
+                            color: const Color(0xFFFFF3CD),
+                            borderRadius: BorderRadius.circular(8)),
+                        child: const Text('pending',
+                            style: TextStyle(
+                                fontSize: 10,
+                                color: Color(0xFF856404),
+                                fontWeight: FontWeight.bold)),
                       ),
                     PopupMenuButton<String>(
                       onSelected: (v) {
@@ -550,9 +656,29 @@ class _LivestockCard extends StatelessWidget {
                         }
                       },
                       itemBuilder: (_) => [
-                        const PopupMenuItem(value: 'detail', child: Row(children: [Icon(Icons.visibility_outlined, size: 18), SizedBox(width: 8), Text('Lihat Detail')])),
-                        const PopupMenuItem(value: 'edit', child: Row(children: [Icon(Icons.edit_outlined, size: 18), SizedBox(width: 8), Text('Edit')])),
-                        const PopupMenuItem(value: 'delete', child: Row(children: [Icon(Icons.delete_outline, size: 18, color: Color(0xFFDC2626)), SizedBox(width: 8), Text('Hapus', style: TextStyle(color: Color(0xFFDC2626)))])),
+                        const PopupMenuItem(
+                            value: 'detail',
+                            child: Row(children: [
+                              Icon(Icons.visibility_outlined, size: 18),
+                              SizedBox(width: 8),
+                              Text('Lihat Detail')
+                            ])),
+                        const PopupMenuItem(
+                            value: 'edit',
+                            child: Row(children: [
+                              Icon(Icons.edit_outlined, size: 18),
+                              SizedBox(width: 8),
+                              Text('Edit')
+                            ])),
+                        const PopupMenuItem(
+                            value: 'delete',
+                            child: Row(children: [
+                              Icon(Icons.delete_outline,
+                                  size: 18, color: Color(0xFFDC2626)),
+                              SizedBox(width: 8),
+                              Text('Hapus',
+                                  style: TextStyle(color: Color(0xFFDC2626)))
+                            ])),
                       ],
                     ),
                   ],
@@ -562,14 +688,22 @@ class _LivestockCard extends StatelessWidget {
                   children: [
                     _InfoChip(icon: Icons.wc_rounded, text: livestock.sex),
                     const SizedBox(width: 6),
-                    _InfoChip(icon: Icons.home_work_outlined, text: livestock.pen),
+                    _InfoChip(
+                        icon: Icons.home_work_outlined, text: livestock.pen),
                     const SizedBox(width: 6),
-                    _InfoChip(icon: Icons.monitor_weight_outlined, text: livestock.weight != null ? '${livestock.weight} kg' : '- kg'),
+                    _InfoChip(
+                        icon: Icons.monitor_weight_outlined,
+                        text: livestock.weight != null
+                            ? '${livestock.weight} kg'
+                            : '- kg'),
                     const SizedBox(width: 6),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 5),
                       decoration: BoxDecoration(
-                        color: isHealthy ? const Color(0xFFDCFCE7) : const Color(0xFFFEF3C7),
+                        color: isHealthy
+                            ? const Color(0xFFDCFCE7)
+                            : const Color(0xFFFEF3C7),
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: Text(
@@ -577,7 +711,9 @@ class _LivestockCard extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 10,
                           fontWeight: FontWeight.bold,
-                          color: isHealthy ? const Color(0xFF15803D) : const Color(0xFFB45309),
+                          color: isHealthy
+                              ? const Color(0xFF15803D)
+                              : const Color(0xFFB45309),
                         ),
                       ),
                     ),
@@ -601,7 +737,9 @@ class _InfoChip extends StatelessWidget {
   Widget build(BuildContext context) => Expanded(
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-          decoration: BoxDecoration(color: const Color(0xFFF6FAF7), borderRadius: BorderRadius.circular(10)),
+          decoration: BoxDecoration(
+              color: const Color(0xFFF6FAF7),
+              borderRadius: BorderRadius.circular(10)),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -611,7 +749,10 @@ class _InfoChip extends StatelessWidget {
                 child: Text(
                   text,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 11, color: Color(0xFF48604E), fontWeight: FontWeight.w600),
+                  style: const TextStyle(
+                      fontSize: 11,
+                      color: Color(0xFF48604E),
+                      fontWeight: FontWeight.w600),
                 ),
               ),
             ],
@@ -653,8 +794,10 @@ class _LivestockDetailSheetState extends State<_LivestockDetailSheet> {
   }
 
   Future<void> _loadRecords() async {
-    final health = await DatabaseHelper.instance.getHealthRecords(widget.livestock.id);
-    final growth = await DatabaseHelper.instance.getGrowthRecords(widget.livestock.id);
+    final health =
+        await DatabaseHelper.instance.getHealthRecords(widget.livestock.id);
+    final growth =
+        await DatabaseHelper.instance.getGrowthRecords(widget.livestock.id);
     if (mounted) {
       setState(() {
         _healthRecords = health;
@@ -674,35 +817,54 @@ class _LivestockDetailSheetState extends State<_LivestockDetailSheet> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
           title: const Text('Catat Pemeriksaan Kesehatan (FR-09)'),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 DropdownButtonFormField<String>(
-                  initialValue: condition,
-                  decoration: const InputDecoration(labelText: 'Status / Kondisi'),
+                  value: condition,
+                  decoration:
+                      const InputDecoration(labelText: 'Status / Kondisi'),
                   items: const [
                     DropdownMenuItem(value: 'Sehat', child: Text('Sehat')),
-                    DropdownMenuItem(value: 'Pantau', child: Text('Pantau (Lesu/Observasi)')),
-                    DropdownMenuItem(value: 'Sakit', child: Text('Sakit (Butuh Penanganan)')),
+                    DropdownMenuItem(
+                        value: 'Pantau',
+                        child: Text('Pantau (Lesu/Observasi)')),
+                    DropdownMenuItem(
+                        value: 'Sakit',
+                        child: Text('Sakit (Butuh Penanganan)')),
                   ],
                   onChanged: (v) => setDialogState(() => condition = v!),
                 ),
                 const SizedBox(height: 12),
-                TextField(controller: diagCtrl, decoration: const InputDecoration(labelText: 'Diagnosis / Gejala *', hintText: 'misal: Nafsu makan menurun')),
+                TextField(
+                    controller: diagCtrl,
+                    decoration: const InputDecoration(
+                        labelText: 'Diagnosis / Gejala *',
+                        hintText: 'misal: Nafsu makan menurun')),
                 const SizedBox(height: 12),
-                TextField(controller: treatCtrl, decoration: const InputDecoration(labelText: 'Tindakan / Obat *', hintText: 'misal: Vitamin B & obat cacing')),
+                TextField(
+                    controller: treatCtrl,
+                    decoration: const InputDecoration(
+                        labelText: 'Tindakan / Obat *',
+                        hintText: 'misal: Vitamin B & obat cacing')),
                 const SizedBox(height: 12),
-                TextField(controller: notesCtrl, decoration: const InputDecoration(labelText: 'Catatan')),
+                TextField(
+                    controller: notesCtrl,
+                    decoration: const InputDecoration(labelText: 'Catatan')),
               ],
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Batal')),
             FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: const Color(0xFF14532D)),
+              style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF14532D)),
               onPressed: () async {
                 if (diagCtrl.text.trim().isEmpty) return;
                 final rec = HealthRecord(
@@ -728,7 +890,8 @@ class _LivestockDetailSheetState extends State<_LivestockDetailSheet> {
   }
 
   void _showAddGrowthDialog() {
-    final weightCtrl = TextEditingController(text: widget.livestock.weight?.toString() ?? '');
+    final weightCtrl =
+        TextEditingController(text: widget.livestock.weight?.toString() ?? '');
     final heightCtrl = TextEditingController();
     final notesCtrl = TextEditingController();
 
@@ -743,24 +906,33 @@ class _LivestockDetailSheetState extends State<_LivestockDetailSheet> {
             children: [
               TextField(
                 controller: weightCtrl,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(labelText: 'Bobot Badan (kg) *', hintText: 'misal: 45.5'),
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(
+                    labelText: 'Bobot Badan (kg) *', hintText: 'misal: 45.5'),
               ),
               const SizedBox(height: 12),
               TextField(
                 controller: heightCtrl,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(labelText: 'Tinggi Pundak (cm)', hintText: 'misal: 62'),
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(
+                    labelText: 'Tinggi Pundak (cm)', hintText: 'misal: 62'),
               ),
               const SizedBox(height: 12),
-              TextField(controller: notesCtrl, decoration: const InputDecoration(labelText: 'Catatan Pertumbuhan')),
+              TextField(
+                  controller: notesCtrl,
+                  decoration:
+                      const InputDecoration(labelText: 'Catatan Pertumbuhan')),
             ],
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: const Color(0xFF14532D)),
+            style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFF14532D)),
             onPressed: () async {
               final w = double.tryParse(weightCtrl.text.trim());
               if (w == null || w <= 0) return;
@@ -803,7 +975,13 @@ class _LivestockDetailSheetState extends State<_LivestockDetailSheet> {
           controller: scrollController,
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
           children: [
-            Center(child: Container(width: 44, height: 4, decoration: BoxDecoration(color: const Color(0xFFCBD5E1), borderRadius: BorderRadius.circular(2)))),
+            Center(
+                child: Container(
+                    width: 44,
+                    height: 4,
+                    decoration: BoxDecoration(
+                        color: const Color(0xFFCBD5E1),
+                        borderRadius: BorderRadius.circular(2)))),
             const SizedBox(height: 16),
             Row(
               children: [
@@ -811,28 +989,52 @@ class _LivestockDetailSheetState extends State<_LivestockDetailSheet> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(l.name, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: Color(0xFF163321))),
-                      Text('${l.id} • ${l.breed} (${l.species})', style: const TextStyle(color: Color(0xFF718276), fontSize: 13)),
+                      Text(l.name,
+                          style: const TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.w900,
+                              color: Color(0xFF163321))),
+                      Text('${l.id} • ${l.breed} (${l.species})',
+                          style: const TextStyle(
+                              color: Color(0xFF718276), fontSize: 13)),
                     ],
                   ),
                 ),
-                IconButton(icon: const Icon(Icons.edit_outlined), onPressed: widget.onEdit),
-                IconButton(icon: const Icon(Icons.delete_outline, color: Color(0xFFDC2626)), onPressed: widget.onDelete),
+                IconButton(
+                    icon: const Icon(Icons.edit_outlined),
+                    onPressed: widget.onEdit),
+                IconButton(
+                    icon: const Icon(Icons.delete_outline,
+                        color: Color(0xFFDC2626)),
+                    onPressed: widget.onDelete),
               ],
             ),
             const SizedBox(height: 16),
             Container(
               padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(color: const Color(0xFFF8FAFC), borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0xFFE2E8F0))),
+              decoration: BoxDecoration(
+                  color: const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: const Color(0xFFE2E8F0))),
               child: Column(
                 children: [
                   _detailRow('Jenis Kelamin', l.sex),
                   _detailRow('Kandang', l.pen),
-                  _detailRow('Bobot Terkini', l.weight != null ? '${l.weight} kg' : 'Belum tercatat'),
+                  _detailRow('Bobot Terkini',
+                      l.weight != null ? '${l.weight} kg' : 'Belum tercatat'),
                   _detailRow('Status Kesehatan', l.healthStatus),
-                  _detailRow('Ayah (Sire)', sire != null ? '${sire.name} (${sire.id})' : (l.sireId ?? 'Tidak diketahui')),
-                  _detailRow('Ibu (Dam)', dam != null ? '${dam.name} (${dam.id})' : (l.damId ?? 'Tidak diketahui')),
-                  if (l.notes != null && l.notes!.isNotEmpty) _detailRow('Catatan', l.notes!),
+                  _detailRow(
+                      'Ayah (Sire)',
+                      sire != null
+                          ? '${sire.name} (${sire.id})'
+                          : (l.sireId ?? 'Tidak diketahui')),
+                  _detailRow(
+                      'Ibu (Dam)',
+                      dam != null
+                          ? '${dam.name} (${dam.id})'
+                          : (l.damId ?? 'Tidak diketahui')),
+                  if (l.notes != null && l.notes!.isNotEmpty)
+                    _detailRow('Catatan', l.notes!),
                 ],
               ),
             ),
@@ -842,7 +1044,11 @@ class _LivestockDetailSheetState extends State<_LivestockDetailSheet> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text('Rekam Medis Kesehatan', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Color(0xFF163321))),
+                const Text('Rekam Medis Kesehatan',
+                    style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF163321))),
                 TextButton.icon(
                   onPressed: _showAddHealthDialog,
                   icon: const Icon(Icons.add, size: 16),
@@ -851,26 +1057,39 @@ class _LivestockDetailSheetState extends State<_LivestockDetailSheet> {
               ],
             ),
             if (_isLoadingRecords)
-              const Center(child: Padding(padding: EdgeInsets.all(12), child: CircularProgressIndicator()))
+              const Center(
+                  child: Padding(
+                      padding: EdgeInsets.all(12),
+                      child: CircularProgressIndicator()))
             else if (_healthRecords.isEmpty)
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 8),
-                child: Text('Belum ada riwayat pemeriksaan kesehatan.', style: TextStyle(color: Color(0xFF94A3B8), fontSize: 13)),
+                child: Text('Belum ada riwayat pemeriksaan kesehatan.',
+                    style: TextStyle(color: Color(0xFF94A3B8), fontSize: 13)),
               )
             else
               ..._healthRecords.map((h) => Card(
                     elevation: 0,
                     margin: const EdgeInsets.only(bottom: 8),
                     color: const Color(0xFFF1F5F9),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12)),
                     child: ListTile(
                       dense: true,
                       leading: Icon(
-                        h.condition == 'Sehat' ? Icons.check_circle_outline : Icons.healing_outlined,
-                        color: h.condition == 'Sehat' ? const Color(0xFF16A34A) : const Color(0xFFEA580C),
+                        h.condition == 'Sehat'
+                            ? Icons.check_circle_outline
+                            : Icons.healing_outlined,
+                        color: h.condition == 'Sehat'
+                            ? const Color(0xFF16A34A)
+                            : const Color(0xFFEA580C),
                       ),
-                      title: Text('${h.diagnosis} • ${h.condition}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                      subtitle: Text('Tindakan: ${h.treatment}\nTanggal: ${h.date.day}/${h.date.month}/${h.date.year}', style: const TextStyle(fontSize: 11)),
+                      title: Text('${h.diagnosis} • ${h.condition}',
+                          style: const TextStyle(
+                              fontWeight: FontWeight.bold, fontSize: 13)),
+                      subtitle: Text(
+                          'Tindakan: ${h.treatment}\nTanggal: ${h.date.day}/${h.date.month}/${h.date.year}',
+                          style: const TextStyle(fontSize: 11)),
                     ),
                   )),
 
@@ -880,7 +1099,11 @@ class _LivestockDetailSheetState extends State<_LivestockDetailSheet> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text('Riwayat Penimbangan (FR-10)', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Color(0xFF163321))),
+                const Text('Riwayat Penimbangan (FR-10)',
+                    style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF163321))),
                 TextButton.icon(
                   onPressed: _showAddGrowthDialog,
                   icon: const Icon(Icons.add, size: 16),
@@ -891,19 +1114,27 @@ class _LivestockDetailSheetState extends State<_LivestockDetailSheet> {
             if (_growthRecords.isEmpty)
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 8),
-                child: Text('Belum ada data penimbangan berkala.', style: TextStyle(color: Color(0xFF94A3B8), fontSize: 13)),
+                child: Text('Belum ada data penimbangan berkala.',
+                    style: TextStyle(color: Color(0xFF94A3B8), fontSize: 13)),
               )
             else
               ..._growthRecords.map((g) => Card(
                     elevation: 0,
                     margin: const EdgeInsets.only(bottom: 8),
                     color: const Color(0xFFF1F5F9),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12)),
                     child: ListTile(
                       dense: true,
-                      leading: const Icon(Icons.monitor_weight_outlined, color: Color(0xFF1D4ED8)),
-                      title: Text('${g.weight} kg ${g.height != null ? '• TB: ${g.height} cm' : ''}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                      subtitle: Text('${g.notes.isNotEmpty ? '${g.notes} • ' : ''}Tanggal: ${g.date.day}/${g.date.month}/${g.date.year}', style: const TextStyle(fontSize: 11)),
+                      leading: const Icon(Icons.monitor_weight_outlined,
+                          color: Color(0xFF1D4ED8)),
+                      title: Text(
+                          '${g.weight} kg ${g.height != null ? '• TB: ${g.height} cm' : ''}',
+                          style: const TextStyle(
+                              fontWeight: FontWeight.bold, fontSize: 13)),
+                      subtitle: Text(
+                          '${g.notes.isNotEmpty ? '${g.notes} • ' : ''}Tanggal: ${g.date.day}/${g.date.month}/${g.date.year}',
+                          style: const TextStyle(fontSize: 11)),
                     ),
                   )),
           ],
@@ -917,8 +1148,17 @@ class _LivestockDetailSheetState extends State<_LivestockDetailSheet> {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            SizedBox(width: 120, child: Text(label, style: const TextStyle(color: Color(0xFF64748B), fontSize: 12))),
-            Expanded(child: Text(value, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12, color: Color(0xFF1E293B)))),
+            SizedBox(
+                width: 120,
+                child: Text(label,
+                    style: const TextStyle(
+                        color: Color(0xFF64748B), fontSize: 12))),
+            Expanded(
+                child: Text(value,
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 12,
+                        color: Color(0xFF1E293B)))),
           ],
         ),
       );
@@ -961,7 +1201,8 @@ class _LivestockFormState extends State<_LivestockForm> {
   void initState() {
     super.initState();
     final e = widget.existing;
-    _idCtrl = TextEditingController(text: e?.id ?? 'SM-${const Uuid().v4().substring(0, 4).toUpperCase()}');
+    _idCtrl = TextEditingController(
+        text: e?.id ?? 'SM-${const Uuid().v4().substring(0, 4).toUpperCase()}');
     _nameCtrl = TextEditingController(text: e?.name ?? '');
     _breedCtrl = TextEditingController(text: e?.breed ?? 'Domba Garut');
     _weightCtrl = TextEditingController(text: e?.weight?.toString() ?? '35.0');
@@ -983,7 +1224,8 @@ class _LivestockFormState extends State<_LivestockForm> {
     if (mounted) {
       setState(() {
         _availablePens = pens;
-        if (pens.isNotEmpty && !_availablePens.any((p) => p.name == _selectedPen)) {
+        if (pens.isNotEmpty &&
+            !_availablePens.any((p) => p.name == _selectedPen)) {
           _selectedPen = pens.first.name;
         }
       });
@@ -1003,36 +1245,60 @@ class _LivestockFormState extends State<_LivestockForm> {
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _isSaving = true);
+    try {
+      final isEdit = widget.existing != null;
+      final id = _idCtrl.text.trim();
+      if (!isEdit &&
+          await DatabaseHelper.instance.getLivestockById(id) != null) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+                content: Text('Tag / ID sudah digunakan. Gunakan ID lain.')),
+          );
+        }
+        return;
+      }
 
-    final isEdit = widget.existing != null;
-    final livestock = Livestock(
-      id: _idCtrl.text.trim(),
-      name: _nameCtrl.text.trim(),
-      species: _species,
-      breed: _breedCtrl.text.trim(),
-      sex: _sex,
-      birthDate: _birthDate,
-      healthStatus: _healthStatus,
-      pen: _selectedPen,
-      weight: double.tryParse(_weightCtrl.text.trim()),
-      sireId: _selectedSireId,
-      damId: _selectedDamId,
-      notes: _notesCtrl.text.trim(),
-      statusSync: SyncStatus.pending,
-      updatedAt: DateTime.now(),
-    );
+      final livestock = Livestock(
+        id: id,
+        name: _nameCtrl.text.trim(),
+        species: _species,
+        breed: _breedCtrl.text.trim(),
+        sex: _sex,
+        birthDate: _birthDate,
+        healthStatus: _healthStatus,
+        pen: _selectedPen,
+        weight: _weightCtrl.text.trim().isEmpty
+            ? null
+            : double.tryParse(_weightCtrl.text.trim().replaceAll(',', '.')),
+        sireId: _selectedSireId,
+        damId: _selectedDamId,
+        notes: _notesCtrl.text.trim(),
+        statusSync: SyncStatus.pending,
+        updatedAt: DateTime.now(),
+      );
 
-    if (isEdit) {
-      await DatabaseHelper.instance.updateLivestock(livestock);
-    } else {
-      await DatabaseHelper.instance.insertLivestock(livestock);
+      if (isEdit) {
+        await DatabaseHelper.instance.updateLivestock(livestock);
+      } else {
+        await DatabaseHelper.instance.insertLivestock(livestock);
+      }
+
+      if (!kIsWeb && AuthService.instance.isOnlineNotifier.value) {
+        SyncService.instance.triggerManualSync();
+      }
+
+      if (mounted) Navigator.pop(context, true);
+    } catch (error, stackTrace) {
+      debugPrint('[LivestockForm] Gagal menyimpan data: $error\n$stackTrace');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Data gagal disimpan: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
     }
-
-    if (AuthService.instance.isOnlineNotifier.value) {
-      SyncService.instance.triggerManualSync();
-    }
-
-    if (mounted) Navigator.pop(context, true);
   }
 
   Future<void> _pickDate() async {
@@ -1049,11 +1315,16 @@ class _LivestockFormState extends State<_LivestockForm> {
   Widget build(BuildContext context) {
     final isEdit = widget.existing != null;
     final all = widget.allLivestock ?? [];
-    final maleOptions = all.where((s) => s.sex == 'Jantan' && s.id != widget.existing?.id).toList();
-    final femaleOptions = all.where((s) => s.sex == 'Betina' && s.id != widget.existing?.id).toList();
+    final maleOptions = all
+        .where((s) => s.sex == 'Jantan' && s.id != widget.existing?.id)
+        .toList();
+    final femaleOptions = all
+        .where((s) => s.sex == 'Betina' && s.id != widget.existing?.id)
+        .toList();
 
     return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      padding:
+          EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
       child: Container(
         decoration: const BoxDecoration(
           color: Colors.white,
@@ -1063,153 +1334,217 @@ class _LivestockFormState extends State<_LivestockForm> {
         child: Form(
           key: _formKey,
           child: SingleChildScrollView(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              Center(child: Container(width: 44, height: 4, decoration: BoxDecoration(color: const Color(0xFFCBD5E1), borderRadius: BorderRadius.circular(2)))),
-              const SizedBox(height: 16),
-              Text(isEdit ? 'Edit Data Domba' : 'Tambah Domba Baru',
-                  style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Color(0xFF163321))),
-              const SizedBox(height: 18),
-
-              Row(children: [
-                Expanded(
-                  flex: 2,
-                  child: TextFormField(
-                    controller: _idCtrl,
-                    decoration: const InputDecoration(labelText: 'Tag / ID *'),
-                    validator: (v) => (v == null || v.trim().isEmpty) ? 'Wajib' : null,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  flex: 3,
-                  child: TextFormField(
-                    controller: _nameCtrl,
-                    decoration: const InputDecoration(labelText: 'Nama Domba *', hintText: 'misal: Bimo'),
-                    validator: (v) => (v == null || v.trim().isEmpty) ? 'Nama wajib diisi' : null,
-                  ),
-                ),
-              ]),
-              const SizedBox(height: 12),
-
-              Row(children: [
-                Expanded(child: _buildDropdown('Jenis', _speciesOptions, _species, (v) => setState(() => _species = v!))),
-                const SizedBox(width: 10),
-                Expanded(child: TextFormField(
-                  controller: _breedCtrl,
-                  decoration: const InputDecoration(labelText: 'Ras', hintText: 'Domba Garut'),
-                  validator: (v) => (v == null || v.trim().isEmpty) ? 'Ras wajib' : null,
-                )),
-              ]),
-              const SizedBox(height: 12),
-
-              Row(children: [
-                Expanded(child: _buildDropdown('Jenis Kelamin', _sexOptions, _sex, (v) => setState(() => _sex = v!))),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: DropdownButtonFormField<String>(
-                    initialValue: _selectedPen,
-                    decoration: const InputDecoration(labelText: 'Kandang'),
-                    items: (_availablePens.isEmpty
-                            ? ['Kandang A', 'Kandang B', 'Kandang C']
-                            : _availablePens.map((p) => p.name).toList())
-                        .map((p) => DropdownMenuItem(value: p, child: Text(p, style: const TextStyle(fontSize: 13))))
-                        .toList(),
-                    onChanged: (v) => setState(() => _selectedPen = v!),
-                  ),
-                ),
-              ]),
-              const SizedBox(height: 12),
-
-              Row(children: [
-                Expanded(
-                  child: TextFormField(
-                    controller: _weightCtrl,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    decoration: const InputDecoration(labelText: 'Bobot (kg)', hintText: '40.5'),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: _buildDropdown('Status', _statusOptions, _healthStatus, (v) => setState(() => _healthStatus = v!)),
-                ),
-              ]),
-              const SizedBox(height: 12),
-
-              GestureDetector(
-                onTap: _pickDate,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-                  decoration: BoxDecoration(color: const Color(0xFFF3F7F5), borderRadius: BorderRadius.circular(14)),
-                  child: Row(children: [
-                    const Icon(Icons.calendar_month_outlined, size: 18, color: Color(0xFF14532D)),
-                    const SizedBox(width: 8),
-                    Text('Tanggal Lahir: ${_birthDate.day}/${_birthDate.month}/${_birthDate.year}',
-                        style: const TextStyle(fontSize: 13, color: Color(0xFF163321), fontWeight: FontWeight.w600)),
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Center(
+                      child: Container(
+                          width: 44,
+                          height: 4,
+                          decoration: BoxDecoration(
+                              color: const Color(0xFFCBD5E1),
+                              borderRadius: BorderRadius.circular(2)))),
+                  const SizedBox(height: 16),
+                  Text(isEdit ? 'Edit Data Domba' : 'Tambah Domba Baru',
+                      style: const TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF163321))),
+                  const SizedBox(height: 18),
+                  Row(children: [
+                    Expanded(
+                      flex: 2,
+                      child: TextFormField(
+                        controller: _idCtrl,
+                        decoration:
+                            const InputDecoration(labelText: 'Tag / ID *'),
+                        validator: (v) =>
+                            (v == null || v.trim().isEmpty) ? 'Wajib' : null,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      flex: 3,
+                      child: TextFormField(
+                        controller: _nameCtrl,
+                        decoration: const InputDecoration(
+                            labelText: 'Nama Domba *', hintText: 'misal: Bimo'),
+                        validator: (v) => (v == null || v.trim().isEmpty)
+                            ? 'Nama wajib diisi'
+                            : null,
+                      ),
+                    ),
                   ]),
-                ),
-              ),
-              const SizedBox(height: 12),
-
-              Row(children: [
-                Expanded(
-                  child: DropdownButtonFormField<String?>(
-                    initialValue: _selectedSireId,
-                    decoration: const InputDecoration(labelText: 'Ayah (Sire)'),
-                    items: [
-                      const DropdownMenuItem(value: null, child: Text('Tidak Ada')),
-                      ...maleOptions.map((s) => DropdownMenuItem(value: s.id, child: Text('${s.name} (${s.id})', overflow: TextOverflow.ellipsis))),
-                    ],
-                    onChanged: (v) => setState(() => _selectedSireId = v),
+                  const SizedBox(height: 12),
+                  Row(children: [
+                    Expanded(
+                        child: _buildDropdown('Jenis', _speciesOptions,
+                            _species, (v) => setState(() => _species = v!))),
+                    const SizedBox(width: 10),
+                    Expanded(
+                        child: TextFormField(
+                      controller: _breedCtrl,
+                      decoration: const InputDecoration(
+                          labelText: 'Ras', hintText: 'Domba Garut'),
+                      validator: (v) =>
+                          (v == null || v.trim().isEmpty) ? 'Ras wajib' : null,
+                    )),
+                  ]),
+                  const SizedBox(height: 12),
+                  Row(children: [
+                    Expanded(
+                        child: _buildDropdown('Jenis Kelamin', _sexOptions,
+                            _sex, (v) => setState(() => _sex = v!))),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        value: _selectedPen,
+                        decoration: const InputDecoration(labelText: 'Kandang'),
+                        items: (_availablePens.isEmpty
+                                ? ['Kandang A', 'Kandang B', 'Kandang C']
+                                : _availablePens.map((p) => p.name).toList())
+                            .map((p) => DropdownMenuItem(
+                                value: p,
+                                child: Text(p,
+                                    style: const TextStyle(fontSize: 13))))
+                            .toList(),
+                        onChanged: (v) => setState(() => _selectedPen = v!),
+                      ),
+                    ),
+                  ]),
+                  const SizedBox(height: 12),
+                  Row(children: [
+                    Expanded(
+                      child: TextFormField(
+                        controller: _weightCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        decoration: const InputDecoration(
+                            labelText: 'Bobot (kg)', hintText: '40.5'),
+                        validator: (v) {
+                          if (v == null || v.trim().isEmpty) return null;
+                          final weight =
+                              double.tryParse(v.trim().replaceAll(',', '.'));
+                          if (weight == null || weight <= 0) {
+                            return 'Masukkan bobot yang valid';
+                          }
+                          return null;
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _buildDropdown(
+                          'Status',
+                          _statusOptions,
+                          _healthStatus,
+                          (v) => setState(() => _healthStatus = v!)),
+                    ),
+                  ]),
+                  const SizedBox(height: 12),
+                  GestureDetector(
+                    onTap: _pickDate,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 14),
+                      decoration: BoxDecoration(
+                          color: const Color(0xFFF3F7F5),
+                          borderRadius: BorderRadius.circular(14)),
+                      child: Row(children: [
+                        const Icon(Icons.calendar_month_outlined,
+                            size: 18, color: Color(0xFF14532D)),
+                        const SizedBox(width: 8),
+                        Text(
+                            'Tanggal Lahir: ${_birthDate.day}/${_birthDate.month}/${_birthDate.year}',
+                            style: const TextStyle(
+                                fontSize: 13,
+                                color: Color(0xFF163321),
+                                fontWeight: FontWeight.w600)),
+                      ]),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: DropdownButtonFormField<String?>(
-                    initialValue: _selectedDamId,
-                    decoration: const InputDecoration(labelText: 'Ibu (Dam)'),
-                    items: [
-                      const DropdownMenuItem(value: null, child: Text('Tidak Ada')),
-                      ...femaleOptions.map((s) => DropdownMenuItem(value: s.id, child: Text('${s.name} (${s.id})', overflow: TextOverflow.ellipsis))),
-                    ],
-                    onChanged: (v) => setState(() => _selectedDamId = v),
+                  const SizedBox(height: 12),
+                  Row(children: [
+                    Expanded(
+                      child: DropdownButtonFormField<String?>(
+                        value: _selectedSireId,
+                        decoration:
+                            const InputDecoration(labelText: 'Ayah (Sire)'),
+                        items: [
+                          const DropdownMenuItem(
+                              value: null, child: Text('Tidak Ada')),
+                          ...maleOptions.map((s) => DropdownMenuItem(
+                              value: s.id,
+                              child: Text('${s.name} (${s.id})',
+                                  overflow: TextOverflow.ellipsis))),
+                        ],
+                        onChanged: (v) => setState(() => _selectedSireId = v),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: DropdownButtonFormField<String?>(
+                        value: _selectedDamId,
+                        decoration:
+                            const InputDecoration(labelText: 'Ibu (Dam)'),
+                        items: [
+                          const DropdownMenuItem(
+                              value: null, child: Text('Tidak Ada')),
+                          ...femaleOptions.map((s) => DropdownMenuItem(
+                              value: s.id,
+                              child: Text('${s.name} (${s.id})',
+                                  overflow: TextOverflow.ellipsis))),
+                        ],
+                        onChanged: (v) => setState(() => _selectedDamId = v),
+                      ),
+                    ),
+                  ]),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _notesCtrl,
+                    maxLines: 2,
+                    decoration:
+                        const InputDecoration(labelText: 'Catatan Khusus'),
                   ),
-                ),
-              ]),
-              const SizedBox(height: 12),
-
-              TextFormField(
-                controller: _notesCtrl,
-                maxLines: 2,
-                decoration: const InputDecoration(labelText: 'Catatan Khusus'),
-              ),
-              const SizedBox(height: 20),
-
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFF14532D),
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  const SizedBox(height: 20),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF14532D),
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14)),
+                      ),
+                      onPressed: _isSaving ? null : _save,
+                      child: _isSaving
+                          ? const SizedBox(
+                              height: 20,
+                              width: 20,
+                              child: CircularProgressIndicator(
+                                  strokeWidth: 2, color: Colors.white))
+                          : Text(isEdit ? 'Simpan Perubahan' : 'Tambah Ternak',
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.bold, fontSize: 15)),
+                    ),
                   ),
-                  onPressed: _isSaving ? null : _save,
-                  child: _isSaving
-                      ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                      : Text(isEdit ? 'Simpan Perubahan' : 'Tambah Ternak', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                ),
-              ),
-            ]),
+                ]),
           ),
         ),
       ),
     );
   }
 
-  Widget _buildDropdown(String label, List<String> options, String value, void Function(String?) onChanged) {
+  Widget _buildDropdown(String label, List<String> options, String value,
+      void Function(String?) onChanged) {
     return DropdownButtonFormField<String>(
-      initialValue: value,
+      value: value,
       decoration: InputDecoration(labelText: label),
-      items: options.map((o) => DropdownMenuItem(value: o, child: Text(o, style: const TextStyle(fontSize: 13)))).toList(),
+      items: options
+          .map((o) => DropdownMenuItem(
+              value: o, child: Text(o, style: const TextStyle(fontSize: 13))))
+          .toList(),
       onChanged: onChanged,
     );
   }

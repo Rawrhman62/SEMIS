@@ -14,6 +14,70 @@ class DriveService {
   static const String _uploadApiBase =
       'https://www.googleapis.com/upload/drive/v3';
   static const String _masterFileName = 'semis_livestock_master.json';
+  static const String _databaseFileName = 'semis_private_database_v1.json';
+
+  Future<String?> _getDatabaseFileId(String accessToken) async {
+    final uri = Uri.parse('$_driveApiBase/files?spaces=appDataFolder'
+        '&q=name%3D%27$_databaseFileName%27&fields=files(id)&pageSize=1');
+    final response = await http.get(uri, headers: _authHeaders(accessToken))
+        .timeout(const Duration(seconds: 20));
+    if (response.statusCode != 200) {
+      throw Exception('Google Drive gagal mencari database (${response.statusCode}).');
+    }
+    final files = (jsonDecode(response.body) as Map<String, dynamic>)['files'] as List<dynamic>? ?? [];
+    return files.isEmpty ? null : files.first['id'] as String?;
+  }
+
+  /// Synchronizes the whole local database in the signed-in user's private Drive appDataFolder.
+  Future<void> syncPrivateDatabase(String accessToken) async {
+    final fileId = await _getDatabaseFileId(accessToken);
+    if (fileId != null) {
+      final response = await http.get(
+        Uri.parse('$_driveApiBase/files/$fileId?alt=media'),
+        headers: _authHeaders(accessToken),
+      ).timeout(const Duration(seconds: 30));
+      if (response.statusCode != 200) {
+        throw Exception('Google Drive gagal mengunduh database (${response.statusCode}).');
+      }
+      final decoded = jsonDecode(response.body);
+      if (decoded is! Map<String, dynamic>) {
+        throw const FormatException('Cadangan database cloud tidak valid.');
+      }
+      await DatabaseHelper.instance.mergeCloudSnapshot(decoded);
+    }
+
+    final bytes = utf8.encode(jsonEncode(await DatabaseHelper.instance.exportCloudSnapshot()));
+    if (fileId == null) {
+      final metadata = jsonEncode({
+        'name': _databaseFileName,
+        'parents': ['appDataFolder'],
+        'mimeType': 'application/json',
+      });
+      final boundary = 'semis_db_${DateTime.now().millisecondsSinceEpoch}';
+      final multipart = '--$boundary\r\n'
+          'Content-Type: application/json; charset=UTF-8\r\n\r\n$metadata\r\n'
+          '--$boundary\r\nContent-Type: application/json\r\n\r\n'
+          '${utf8.decode(bytes)}\r\n--$boundary--';
+      final response = await http.post(
+        Uri.parse('$_uploadApiBase/files?uploadType=multipart&fields=id'),
+        headers: {..._authHeaders(accessToken), 'Content-Type': 'multipart/related; boundary=$boundary'},
+        body: utf8.encode(multipart),
+      ).timeout(const Duration(seconds: 30));
+      if (response.statusCode != 200 && response.statusCode != 201) {
+        throw Exception('Google Drive gagal menyimpan database (${response.statusCode}).');
+      }
+    } else {
+      final response = await http.patch(
+        Uri.parse('$_uploadApiBase/files/$fileId?uploadType=media'),
+        headers: {..._authHeaders(accessToken), 'Content-Type': 'application/json'},
+        body: bytes,
+      ).timeout(const Duration(seconds: 30));
+      if (response.statusCode != 200) {
+        throw Exception('Google Drive gagal memperbarui database (${response.statusCode}).');
+      }
+    }
+    debugPrint('[Drive] Database akun pribadi berhasil disinkronkan.');
+  }
 
   /// Ambil file ID dari file master JSON di Drive, null jika belum ada.
   Future<String?> _getMasterFileId(String accessToken) async {

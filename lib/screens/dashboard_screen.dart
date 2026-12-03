@@ -20,6 +20,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   List<Pen> _allPens = [];
   List<BreedingRecord> _breedingRecords = [];
   bool _isLoading = true;
+  String? _loadError;
 
   @override
   void initState() {
@@ -41,18 +42,25 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Future<void> _loadDashboardData() async {
-    setState(() => _isLoading = true);
-    final livestock = await DatabaseHelper.instance.getAllLivestock();
-    final pens = await DatabaseHelper.instance.getAllPens();
-    final breeding = await DatabaseHelper.instance.getAllBreedingRecords();
-
-    if (mounted) {
-      setState(() {
-        _allLivestock = livestock;
-        _allPens = pens;
-        _breedingRecords = breeding;
-        _isLoading = false;
-      });
+    if (mounted) setState(() { _isLoading = true; _loadError = null; });
+    try {
+      final results = await Future.wait([
+        DatabaseHelper.instance.getAllLivestock(),
+        DatabaseHelper.instance.getAllPens(),
+        DatabaseHelper.instance.getAllBreedingRecords(),
+      ]);
+      if (mounted) {
+        setState(() {
+          _allLivestock = results[0] as List<Livestock>;
+          _allPens = results[1] as List<Pen>;
+          _breedingRecords = results[2] as List<BreedingRecord>;
+        });
+      }
+    } catch (error, stackTrace) {
+      debugPrint('[Dashboard] Gagal memuat data: $error\n$stackTrace');
+      if (mounted) setState(() => _loadError = 'Data gagal dimuat. Periksa penyimpanan perangkat lalu coba lagi.');
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -439,6 +447,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     // Responsive 2-Column Grid for Metrics
                     if (_isLoading)
                       const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator()))
+                    else if (_loadError != null)
+                      Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(children: [
+                            Text(_loadError!, textAlign: TextAlign.center),
+                            TextButton.icon(onPressed: _loadDashboardData, icon: const Icon(Icons.refresh), label: const Text('Coba lagi')),
+                          ]),
+                        ),
+                      )
                     else ...[
                       Row(
                         children: [

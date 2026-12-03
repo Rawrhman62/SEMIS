@@ -1,4 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart' as firebase_auth;
+import 'package:firebase_core/firebase_core.dart';
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
 import '../models/livestock.dart';
@@ -18,6 +23,12 @@ class DatabaseHelper {
   static const String tablePens = 'pens';
   static const String tableBreeding = 'breeding_records';
   static const String tableUsers = 'users';
+  static const String _tableCloudState = 'cloud_record_state';
+
+  /// Emits after local edits so the signed-in user's private Drive copy stays current.
+  final ValueNotifier<int> changeRevision = ValueNotifier<int>(0);
+
+  void _notifyChanged() => changeRevision.value++;
 
   Database? _db;
 
@@ -42,21 +53,35 @@ class DatabaseHelper {
           await _createTables(db);
           // Tambahkan kolom baru jika belum ada
           try {
-            await db.execute('ALTER TABLE $tableLivestock ADD COLUMN sire_id TEXT');
+            await db
+                .execute('ALTER TABLE $tableLivestock ADD COLUMN sire_id TEXT');
           } catch (_) {}
           try {
-            await db.execute('ALTER TABLE $tableLivestock ADD COLUMN dam_id TEXT');
+            await db
+                .execute('ALTER TABLE $tableLivestock ADD COLUMN dam_id TEXT');
           } catch (_) {}
           try {
-            await db.execute('ALTER TABLE $tableLivestock ADD COLUMN weight REAL');
+            await db
+                .execute('ALTER TABLE $tableLivestock ADD COLUMN weight REAL');
           } catch (_) {}
           try {
-            await db.execute('ALTER TABLE $tableLivestock ADD COLUMN notes TEXT');
+            await db
+                .execute('ALTER TABLE $tableLivestock ADD COLUMN notes TEXT');
           } catch (_) {}
           await _seedData(db);
         }
       },
     );
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS $_tableCloudState (
+        table_name TEXT NOT NULL,
+        row_id TEXT NOT NULL,
+        modified_at TEXT NOT NULL,
+        is_deleted INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (table_name, row_id)
+      )
+    ''');
 
     // Pastikan data awal selalu ada jika tabel masih kosong
     await _checkAndSeedIfEmpty(db);
@@ -144,7 +169,8 @@ class DatabaseHelper {
   }
 
   Future<void> _checkAndSeedIfEmpty(Database db) async {
-    final rows = await db.rawQuery('SELECT 1 FROM $tableLivestock WHERE is_deleted = 0 LIMIT 1');
+    final rows = await db
+        .rawQuery('SELECT 1 FROM $tableLivestock WHERE is_deleted = 0 LIMIT 1');
     if (rows.isEmpty) {
       await _seedData(db);
     }
@@ -155,12 +181,28 @@ class DatabaseHelper {
 
     // 1. Seed Kandang (Pens)
     final initialPens = [
-      const Pen(id: 'PEN-01', name: 'Kandang A', capacity: 10, location: 'Blok Barat (Domba Garut)', notes: 'Kandang pejantan dan indukan laktasi'),
-      const Pen(id: 'PEN-02', name: 'Kandang B', capacity: 8, location: 'Blok Timur (Texel)', notes: 'Kandang koloni betina dara'),
-      const Pen(id: 'PEN-03', name: 'Kandang C', capacity: 12, location: 'Blok Utara (Dorper)', notes: 'Kandang penggemukan (fattening)'),
+      const Pen(
+          id: 'PEN-01',
+          name: 'Kandang A',
+          capacity: 10,
+          location: 'Blok Barat (Domba Garut)',
+          notes: 'Kandang pejantan dan indukan laktasi'),
+      const Pen(
+          id: 'PEN-02',
+          name: 'Kandang B',
+          capacity: 8,
+          location: 'Blok Timur (Texel)',
+          notes: 'Kandang koloni betina dara'),
+      const Pen(
+          id: 'PEN-03',
+          name: 'Kandang C',
+          capacity: 12,
+          location: 'Blok Utara (Dorper)',
+          notes: 'Kandang penggemukan (fattening)'),
     ];
     for (final p in initialPens) {
-      batch.insert(tablePens, p.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);
+      batch.insert(tablePens, p.toMap(),
+          conflictAlgorithm: ConflictAlgorithm.replace);
     }
 
     // 2. Seed Ternak (Livestock) dengan relasi Silsilah
@@ -176,7 +218,8 @@ class DatabaseHelper {
         healthStatus: 'Sehat',
         pen: 'Kandang A',
         weight: 68.5,
-        notes: 'Pejantan unggul bertanduk simetris, performa pemuliaan sangat baik',
+        notes:
+            'Pejantan unggul bertanduk simetris, performa pemuliaan sangat baik',
         updatedAt: now,
       ),
       Livestock(
@@ -232,7 +275,8 @@ class DatabaseHelper {
         healthStatus: 'Pantau',
         pen: 'Kandang B',
         weight: 32.5,
-        notes: 'Nafsu makan menurun sedikit setelah vaksinasi, dalam pemantauan',
+        notes:
+            'Nafsu makan menurun sedikit setelah vaksinasi, dalam pemantauan',
         updatedAt: now,
       ),
       Livestock(
@@ -250,7 +294,8 @@ class DatabaseHelper {
       ),
     ];
     for (final l in initialLivestock) {
-      batch.insert(tableLivestock, l.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);
+      batch.insert(tableLivestock, l.toMap(),
+          conflictAlgorithm: ConflictAlgorithm.replace);
     }
 
     // 3. Seed Riwayat Kesehatan (Health Records)
@@ -275,7 +320,8 @@ class DatabaseHelper {
       ),
     ];
     for (final h in initialHealth) {
-      batch.insert(tableHealth, h.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);
+      batch.insert(tableHealth, h.toMap(),
+          conflictAlgorithm: ConflictAlgorithm.replace);
     }
 
     // 4. Seed Riwayat Pertumbuhan (Growth Records)
@@ -306,7 +352,8 @@ class DatabaseHelper {
       ),
     ];
     for (final g in initialGrowth) {
-      batch.insert(tableGrowth, g.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);
+      batch.insert(tableGrowth, g.toMap(),
+          conflictAlgorithm: ConflictAlgorithm.replace);
     }
 
     // 5. Seed Riwayat Perkembangbiakan (Breeding Records)
@@ -334,17 +381,34 @@ class DatabaseHelper {
       ),
     ];
     for (final b in initialBreeding) {
-      batch.insert(tableBreeding, b.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);
+      batch.insert(tableBreeding, b.toMap(),
+          conflictAlgorithm: ConflictAlgorithm.replace);
     }
 
     // 6. Seed Akun Pengguna (Users) - FR-04
     final initialUsers = [
-      const UserAccount(id: 'USR-01', name: 'Dias Ferdian', email: 'admin.semis@gmail.com', role: 'Admin', isActive: true),
-      const UserAccount(id: 'USR-02', name: 'Pak Budi Santoso', email: 'budi.peternak@gmail.com', role: 'Peternak', isActive: true),
-      const UserAccount(id: 'USR-03', name: 'Siti Rahmawati', email: 'siti.semis@gmail.com', role: 'Peternak', isActive: true),
+      const UserAccount(
+          id: 'USR-01',
+          name: 'Dias Ferdian',
+          email: 'admin.semis@gmail.com',
+          role: 'Admin',
+          isActive: true),
+      const UserAccount(
+          id: 'USR-02',
+          name: 'Pak Budi Santoso',
+          email: 'budi.peternak@gmail.com',
+          role: 'Peternak',
+          isActive: true),
+      const UserAccount(
+          id: 'USR-03',
+          name: 'Siti Rahmawati',
+          email: 'siti.semis@gmail.com',
+          role: 'Peternak',
+          isActive: true),
     ];
     for (final u in initialUsers) {
-      batch.insert(tableUsers, u.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);
+      batch.insert(tableUsers, u.toMap(),
+          conflictAlgorithm: ConflictAlgorithm.replace);
     }
 
     await batch.commit(noResult: true);
@@ -354,19 +418,54 @@ class DatabaseHelper {
   // ─── LIVESTOCK CRUD ────────────────────────────────────────────────────────
 
   Future<void> insertLivestock(Livestock livestock) async {
+    if (kIsWeb) {
+      await _ensureFirebaseUser();
+      await FirebaseFirestore.instance
+          .collection('livestock')
+          .doc(livestock.id)
+          .set(livestock
+              .copyWith(
+                statusSync: SyncStatus.synced,
+                updatedAt: DateTime.now(),
+              )
+              .toMap())
+          .timeout(
+            const Duration(seconds: 12),
+            onTimeout: () => throw TimeoutException(
+              'Firebase tidak merespons dalam 12 detik. Periksa koneksi internet dan konfigurasi Firestore.',
+            ),
+          );
+      _notifyChanged();
+      return;
+    }
     final db = await database;
     await db.insert(
       tableLivestock,
-      livestock.copyWith(
-        statusSync: SyncStatus.pending,
-        updatedAt: DateTime.now(),
-      ).toMap(),
-      conflictAlgorithm: ConflictAlgorithm.replace,
+      livestock
+          .copyWith(
+            statusSync: SyncStatus.pending,
+            updatedAt: DateTime.now(),
+          )
+          .toMap(),
+      // A duplicate tag must never silently replace an existing animal.
+      conflictAlgorithm: ConflictAlgorithm.abort,
     );
+    await _markCloudChanged(tableLivestock, livestock.id);
+    _notifyChanged();
     debugPrint('[DB] Insert livestock: ${livestock.id}');
   }
 
   Future<List<Livestock>> getAllLivestock() async {
+    if (kIsWeb) {
+      await _ensureFirebaseUser();
+      final snapshot =
+          await FirebaseFirestore.instance.collection('livestock').get();
+      return snapshot.docs
+          .map((doc) => Livestock.fromMap({...doc.data(), 'id': doc.id}))
+          .where((animal) => !animal.isDeleted)
+          .toList()
+        ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    }
     final db = await database;
     final rows = await db.query(
       tableLivestock,
@@ -378,13 +477,30 @@ class DatabaseHelper {
   }
 
   Future<Livestock?> getLivestockById(String id) async {
+    if (kIsWeb) {
+      await _ensureFirebaseUser();
+      final doc = await FirebaseFirestore.instance
+          .collection('livestock')
+          .doc(id)
+          .get()
+          .timeout(
+            const Duration(seconds: 12),
+            onTimeout: () => throw TimeoutException(
+              'Firebase tidak merespons dalam 12 detik. Periksa koneksi internet dan konfigurasi Firestore.',
+            ),
+          );
+      final data = doc.data();
+      return data == null ? null : Livestock.fromMap({...data, 'id': doc.id});
+    }
     final db = await database;
-    final rows = await db.query(tableLivestock, where: 'id = ?', whereArgs: [id]);
+    final rows =
+        await db.query(tableLivestock, where: 'id = ?', whereArgs: [id]);
     if (rows.isEmpty) return null;
     return Livestock.fromMap(rows.first);
   }
 
   Future<List<Livestock>> getPendingSync() async {
+    if (kIsWeb) return const [];
     final db = await database;
     final rows = await db.query(
       tableLivestock,
@@ -396,16 +512,34 @@ class DatabaseHelper {
   }
 
   Future<void> updateLivestock(Livestock livestock) async {
+    if (kIsWeb) {
+      await _ensureFirebaseUser();
+      await FirebaseFirestore.instance
+          .collection('livestock')
+          .doc(livestock.id)
+          .set(
+            livestock
+                .copyWith(
+                    statusSync: SyncStatus.synced, updatedAt: DateTime.now())
+                .toMap(),
+          );
+      _notifyChanged();
+      return;
+    }
     final db = await database;
     await db.update(
       tableLivestock,
-      livestock.copyWith(
-        statusSync: SyncStatus.pending,
-        updatedAt: DateTime.now(),
-      ).toMap(),
+      livestock
+          .copyWith(
+            statusSync: SyncStatus.pending,
+            updatedAt: DateTime.now(),
+          )
+          .toMap(),
       where: 'id = ?',
       whereArgs: [livestock.id],
     );
+    await _markCloudChanged(tableLivestock, livestock.id);
+    _notifyChanged();
     debugPrint('[DB] Update livestock: ${livestock.id}');
   }
 
@@ -420,6 +554,15 @@ class DatabaseHelper {
   }
 
   Future<void> softDeleteLivestock(String id) async {
+    if (kIsWeb) {
+      await _ensureFirebaseUser();
+      await FirebaseFirestore.instance.collection('livestock').doc(id).update({
+        'is_deleted': 1,
+        'updated_at': DateTime.now().toIso8601String(),
+      });
+      _notifyChanged();
+      return;
+    }
     final db = await database;
     await db.update(
       tableLivestock,
@@ -431,6 +574,8 @@ class DatabaseHelper {
       where: 'id = ?',
       whereArgs: [id],
     );
+    await _markCloudChanged(tableLivestock, id, deleted: true);
+    _notifyChanged();
     debugPrint('[DB] Soft delete livestock: $id');
   }
 
@@ -449,7 +594,8 @@ class DatabaseHelper {
 
   Future<void> insertHealthRecord(HealthRecord record) async {
     final db = await database;
-    await db.insert(tableHealth, record.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);
+    await db.insert(tableHealth, record.toMap(),
+        conflictAlgorithm: ConflictAlgorithm.replace);
     // Otomatis sinkronkan status kesehatan di tabel livestock jika diperlukan
     await db.update(
       tableLivestock,
@@ -461,11 +607,16 @@ class DatabaseHelper {
       where: 'id = ?',
       whereArgs: [record.livestockId],
     );
+    await _markCloudChanged(tableHealth, record.id);
+    await _markCloudChanged(tableLivestock, record.livestockId);
+    _notifyChanged();
   }
 
   Future<void> deleteHealthRecord(String id) async {
     final db = await database;
     await db.delete(tableHealth, where: 'id = ?', whereArgs: [id]);
+    await _markCloudChanged(tableHealth, id, deleted: true);
+    _notifyChanged();
   }
 
   // ─── GROWTH RECORDS (FR-10) ────────────────────────────────────────────────
@@ -483,7 +634,8 @@ class DatabaseHelper {
 
   Future<void> insertGrowthRecord(GrowthRecord record) async {
     final db = await database;
-    await db.insert(tableGrowth, record.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);
+    await db.insert(tableGrowth, record.toMap(),
+        conflictAlgorithm: ConflictAlgorithm.replace);
     // Perbarui bobot terkini di livestock
     await db.update(
       tableLivestock,
@@ -495,29 +647,72 @@ class DatabaseHelper {
       where: 'id = ?',
       whereArgs: [record.livestockId],
     );
+    await _markCloudChanged(tableGrowth, record.id);
+    await _markCloudChanged(tableLivestock, record.livestockId);
+    _notifyChanged();
   }
 
   // ─── PENS CRUD (FR-11) ─────────────────────────────────────────────────────
 
   Future<List<Pen>> getAllPens() async {
+    if (kIsWeb) {
+      await _ensureFirebaseUser();
+      final snapshot =
+          await FirebaseFirestore.instance.collection('pens').get();
+      return snapshot.docs
+          .map((doc) => Pen.fromMap({...doc.data(), 'id': doc.id}))
+          .toList();
+    }
     final db = await database;
     final rows = await db.query(tablePens, orderBy: 'name ASC');
     return rows.map(Pen.fromMap).toList();
   }
 
   Future<void> insertPen(Pen pen) async {
+    if (kIsWeb) {
+      await _ensureFirebaseUser();
+      await FirebaseFirestore.instance
+          .collection('pens')
+          .doc(pen.id)
+          .set(pen.toMap());
+      _notifyChanged();
+      return;
+    }
     final db = await database;
-    await db.insert(tablePens, pen.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);
+    await db.insert(tablePens, pen.toMap(),
+        conflictAlgorithm: ConflictAlgorithm.replace);
+    await _markCloudChanged(tablePens, pen.id);
+    _notifyChanged();
   }
 
   Future<void> updatePen(Pen pen) async {
+    if (kIsWeb) {
+      await _ensureFirebaseUser();
+      await FirebaseFirestore.instance
+          .collection('pens')
+          .doc(pen.id)
+          .set(pen.toMap());
+      _notifyChanged();
+      return;
+    }
     final db = await database;
-    await db.update(tablePens, pen.toMap(), where: 'id = ?', whereArgs: [pen.id]);
+    await db
+        .update(tablePens, pen.toMap(), where: 'id = ?', whereArgs: [pen.id]);
+    await _markCloudChanged(tablePens, pen.id);
+    _notifyChanged();
   }
 
   Future<void> deletePen(String id) async {
+    if (kIsWeb) {
+      await _ensureFirebaseUser();
+      await FirebaseFirestore.instance.collection('pens').doc(id).delete();
+      _notifyChanged();
+      return;
+    }
     final db = await database;
     await db.delete(tablePens, where: 'id = ?', whereArgs: [id]);
+    await _markCloudChanged(tablePens, id, deleted: true);
+    _notifyChanged();
   }
 
   Future<int> getLivestockCountInPen(String penName) async {
@@ -541,17 +736,25 @@ class DatabaseHelper {
 
   Future<void> insertBreedingRecord(BreedingRecord record) async {
     final db = await database;
-    await db.insert(tableBreeding, record.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);
+    await db.insert(tableBreeding, record.toMap(),
+        conflictAlgorithm: ConflictAlgorithm.replace);
+    await _markCloudChanged(tableBreeding, record.id);
+    _notifyChanged();
   }
 
   Future<void> updateBreedingRecord(BreedingRecord record) async {
     final db = await database;
-    await db.update(tableBreeding, record.toMap(), where: 'id = ?', whereArgs: [record.id]);
+    await db.update(tableBreeding, record.toMap(),
+        where: 'id = ?', whereArgs: [record.id]);
+    await _markCloudChanged(tableBreeding, record.id);
+    _notifyChanged();
   }
 
   Future<void> deleteBreedingRecord(String id) async {
     final db = await database;
     await db.delete(tableBreeding, where: 'id = ?', whereArgs: [id]);
+    await _markCloudChanged(tableBreeding, id, deleted: true);
+    _notifyChanged();
   }
 
   // ─── USER MANAGEMENT (FR-04) ───────────────────────────────────────────────
@@ -564,17 +767,154 @@ class DatabaseHelper {
 
   Future<void> insertUser(UserAccount user) async {
     final db = await database;
-    await db.insert(tableUsers, user.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);
+    await db.insert(tableUsers, user.toMap(),
+        conflictAlgorithm: ConflictAlgorithm.replace);
+    await _markCloudChanged(tableUsers, user.id);
+    _notifyChanged();
   }
 
   Future<void> updateUser(UserAccount user) async {
     final db = await database;
-    await db.update(tableUsers, user.toMap(), where: 'id = ?', whereArgs: [user.id]);
+    await db.update(tableUsers, user.toMap(),
+        where: 'id = ?', whereArgs: [user.id]);
+    await _markCloudChanged(tableUsers, user.id);
+    _notifyChanged();
   }
 
   Future<void> deleteUser(String id) async {
     final db = await database;
     await db.delete(tableUsers, where: 'id = ?', whereArgs: [id]);
+    await _markCloudChanged(tableUsers, id, deleted: true);
+    _notifyChanged();
+  }
+
+  static const List<String> _cloudTables = [
+    tableLivestock,
+    tableHealth,
+    tableGrowth,
+    tablePens,
+    tableBreeding,
+    tableUsers,
+  ];
+
+  Future<void> _ensureFirebaseUser() async {
+    if (Firebase.apps.isEmpty) {
+      throw StateError(
+          'Firebase belum berhasil diinisialisasi. Periksa konfigurasi Firebase.');
+    }
+    if (firebase_auth.FirebaseAuth.instance.currentUser != null) return;
+    try {
+      await firebase_auth.FirebaseAuth.instance.signInAnonymously().timeout(
+            const Duration(seconds: 12),
+            onTimeout: () => throw TimeoutException(
+              'Firebase Authentication tidak merespons. Pastikan Anonymous sign-in aktif.',
+            ),
+          );
+    } on firebase_auth.FirebaseAuthException catch (error) {
+      throw StateError(
+        'Autentikasi Firebase gagal (${error.code}). Aktifkan Anonymous sign-in di Firebase Authentication.',
+      );
+    }
+  }
+
+  Future<void> _markCloudChanged(String table, String id,
+      {bool deleted = false}) async {
+    final db = await database;
+    await db.insert(
+        _tableCloudState,
+        {
+          'table_name': table,
+          'row_id': id,
+          'modified_at': DateTime.now().toUtc().toIso8601String(),
+          'is_deleted': deleted ? 1 : 0,
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  Future<Map<String, dynamic>> exportCloudSnapshot() async {
+    final db = await database;
+    final tables = <String, List<Map<String, Object?>>>{};
+    for (final table in _cloudTables) {
+      tables[table] = await db.query(table);
+    }
+    return {
+      'schemaVersion': 1,
+      'exportedAt': DateTime.now().toUtc().toIso8601String(),
+      'tables': tables,
+      'recordState': await db.query(_tableCloudState),
+    };
+  }
+
+  /// Merge per-row revisions; newest edits and tombstones win across a user's devices.
+  Future<void> mergeCloudSnapshot(Map<String, dynamic> snapshot) async {
+    final tables = snapshot['tables'];
+    final states = snapshot['recordState'];
+    if (snapshot['schemaVersion'] != 1 || tables is! Map || states is! List) {
+      throw const FormatException('Format database cloud SEMIS tidak dikenal.');
+    }
+    final db = await database;
+    await db.transaction((txn) async {
+      for (final rawState in states) {
+        if (rawState is! Map) continue;
+        final table = rawState['table_name'] as String?;
+        final id = rawState['row_id'] as String?;
+        final remoteTime = rawState['modified_at'] as String?;
+        if (table == null ||
+            id == null ||
+            remoteTime == null ||
+            !_cloudTables.contains(table)) {
+          continue;
+        }
+        final localStates = await txn.query(_tableCloudState,
+            where: 'table_name = ? AND row_id = ?',
+            whereArgs: [table, id],
+            limit: 1);
+        final localTime = localStates.isEmpty
+            ? null
+            : localStates.first['modified_at'] as String?;
+        if (localTime != null &&
+            !DateTime.parse(remoteTime).isAfter(DateTime.parse(localTime))) {
+          continue;
+        }
+        if ((rawState['is_deleted'] as num? ?? 0) != 0) {
+          await txn.delete(table, where: 'id = ?', whereArgs: [id]);
+        } else {
+          final rows = tables[table];
+          if (rows is List) {
+            final match = rows
+                .whereType<Map>()
+                .where((row) => row['id'] == id)
+                .firstOrNull;
+            if (match != null) {
+              final row = Map<String, Object?>.from(match);
+              if (table == tableLivestock) row['status_sync'] = 'synced';
+              await txn.insert(table, row,
+                  conflictAlgorithm: ConflictAlgorithm.replace);
+            }
+          }
+        }
+        await txn.insert(_tableCloudState, Map<String, Object?>.from(rawState),
+            conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+      // Bring over unversioned seed/legacy rows without replacing a local row.
+      for (final table in _cloudTables) {
+        final rows = tables[table];
+        if (rows is! List) continue;
+        for (final rawRow in rows.whereType<Map>()) {
+          final row = Map<String, Object?>.from(rawRow);
+          final id = row['id'];
+          if (id == null) continue;
+          final state = await txn.query(_tableCloudState,
+              where: 'table_name = ? AND row_id = ?',
+              whereArgs: [table, id],
+              limit: 1);
+          if (state.isEmpty) {
+            await txn.insert(table, row,
+                conflictAlgorithm: ConflictAlgorithm.ignore);
+          }
+        }
+      }
+    });
   }
 
   Future<void> close() async {

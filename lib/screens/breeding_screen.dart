@@ -16,6 +16,7 @@ class _BreedingScreenState extends State<BreedingScreen> {
   List<BreedingRecord> _breedingRecords = [];
   Livestock? _selectedSheep;
   bool _isLoading = true;
+  String? _loadError;
 
   @override
   void initState() {
@@ -24,26 +25,24 @@ class _BreedingScreenState extends State<BreedingScreen> {
   }
 
   Future<void> _loadData() async {
-    setState(() => _isLoading = true);
-    final sheep = await DatabaseHelper.instance.getAllLivestock();
-    final records = await DatabaseHelper.instance.getAllBreedingRecords();
-
-    Livestock? current;
-    if (sheep.isNotEmpty) {
-      if (_selectedSheep != null && sheep.any((s) => s.id == _selectedSheep!.id)) {
-        current = sheep.firstWhere((s) => s.id == _selectedSheep!.id);
-      } else {
-        current = sheep.where((s) => s.sireId != null || s.damId != null).firstOrNull ?? sheep.first;
+    if (mounted) setState(() { _isLoading = true; _loadError = null; });
+    try {
+      final sheep = await DatabaseHelper.instance.getAllLivestock();
+      final records = await DatabaseHelper.instance.getAllBreedingRecords();
+      Livestock? current;
+      if (sheep.isNotEmpty) {
+        if (_selectedSheep != null && sheep.any((s) => s.id == _selectedSheep!.id)) {
+          current = sheep.firstWhere((s) => s.id == _selectedSheep!.id);
+        } else {
+          current = sheep.where((s) => s.sireId != null || s.damId != null).firstOrNull ?? sheep.first;
+        }
       }
-    }
-
-    if (mounted) {
-      setState(() {
-        _allSheep = sheep;
-        _breedingRecords = records;
-        _selectedSheep = current;
-        _isLoading = false;
-      });
+      if (mounted) setState(() { _allSheep = sheep; _breedingRecords = records; _selectedSheep = current; });
+    } catch (error, stackTrace) {
+      debugPrint('[BreedingScreen] Gagal memuat data: $error\n$stackTrace');
+      if (mounted) setState(() => _loadError = 'Data silsilah gagal dimuat. Coba muat ulang.');
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -76,14 +75,14 @@ class _BreedingScreenState extends State<BreedingScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 DropdownButtonFormField<String>(
-                  initialValue: selectedSire,
+                  value: selectedSire,
                   decoration: const InputDecoration(labelText: 'Pejantan (Sire) *'),
                   items: males.map((m) => DropdownMenuItem(value: m.id, child: Text('${m.name} (${m.id})', style: const TextStyle(fontSize: 13)))).toList(),
                   onChanged: (v) => setDialogState(() => selectedSire = v!),
                 ),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
-                  initialValue: selectedDam,
+                  value: selectedDam,
                   decoration: const InputDecoration(labelText: 'Induk Betina (Dam) *'),
                   items: females.map((f) => DropdownMenuItem(value: f.id, child: Text('${f.name} (${f.id})', style: const TextStyle(fontSize: 13)))).toList(),
                   onChanged: (v) => setDialogState(() => selectedDam = v!),
@@ -128,7 +127,7 @@ class _BreedingScreenState extends State<BreedingScreen> {
                 ),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
-                  initialValue: status,
+                  value: status,
                   decoration: const InputDecoration(labelText: 'Status Pemuliaan'),
                   items: const [
                     DropdownMenuItem(value: 'Kawin', child: Text('Kawin (Baru Saja)')),
@@ -189,7 +188,7 @@ class _BreedingScreenState extends State<BreedingScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               DropdownButtonFormField<String?>(
-                initialValue: sireId,
+                value: sireId,
                 decoration: const InputDecoration(labelText: 'Pilih Ayah (Sire)'),
                 items: [
                   const DropdownMenuItem(value: null, child: Text('Tidak Diketahui / Bebas')),
@@ -199,7 +198,7 @@ class _BreedingScreenState extends State<BreedingScreen> {
               ),
               const SizedBox(height: 16),
               DropdownButtonFormField<String?>(
-                initialValue: damId,
+                value: damId,
                 decoration: const InputDecoration(labelText: 'Pilih Ibu (Dam)'),
                 items: [
                   const DropdownMenuItem(value: null, child: Text('Tidak Diketahui / Bebas')),
@@ -236,6 +235,9 @@ class _BreedingScreenState extends State<BreedingScreen> {
 
     if (_isLoading) {
       return const Center(child: CircularProgressIndicator());
+    }
+    if (_loadError != null) {
+      return Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [Text(_loadError!, textAlign: TextAlign.center), TextButton.icon(onPressed: _loadData, icon: const Icon(Icons.refresh), label: const Text('Coba lagi'))])));
     }
 
     final sheep = _selectedSheep;

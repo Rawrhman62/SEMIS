@@ -130,7 +130,7 @@ class ProfileScreen extends StatelessWidget {
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(14)),
                   child: const Text(
-                    'Perubahan data saat offline disimpan lokal di SQLite dan otomatis diunggah ke Google Drive saat perangkat online.',
+                    'Database SEMIS tersimpan lokal saat offline dan disinkronkan ke ruang aplikasi Google Drive milik akun ini saat online. Data hanya tersedia untuk akun Google yang sedang digunakan.',
                     style: TextStyle(fontSize: 12, color: Color(0xFF475569), height: 1.3),
                   ),
                 ),

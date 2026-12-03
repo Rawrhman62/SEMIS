@@ -1,11 +1,20 @@
 import 'package:flutter/material.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'firebase_options.dart';
 import 'screens/login_screen.dart';
 import 'screens/main_shell.dart';
 import 'services/auth_service.dart';
 import 'services/sync_service.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  try {
+    await Firebase.initializeApp(
+      options: DefaultFirebaseOptions.currentPlatform,
+    );
+  } catch (error, stackTrace) {
+    debugPrint('[Firebase] Inisialisasi gagal: $error\n$stackTrace');
+  }
   runApp(const SemisApp());
   // Inisialisasi service di latar belakang secara asinkron agar frame pertama muncul instan
   AuthService.instance.initialize();
@@ -29,7 +38,6 @@ class SemisApp extends StatelessWidget {
       theme: ThemeData(
         useMaterial3: true,
         fontFamily: 'Roboto',
-
         colorScheme: ColorScheme.fromSeed(
           seedColor: forest,
           primary: forest,
@@ -37,9 +45,7 @@ class SemisApp extends StatelessWidget {
           surface: Colors.white,
           error: const Color(0xFFDC2626),
         ),
-
         scaffoldBackgroundColor: background,
-
         appBarTheme: const AppBarTheme(
           backgroundColor: forest,
           foregroundColor: Colors.white,
@@ -51,7 +57,6 @@ class SemisApp extends StatelessWidget {
             color: Colors.white,
           ),
         ),
-
         textTheme: const TextTheme(
           headlineSmall: TextStyle(
             fontSize: 24,
@@ -76,7 +81,6 @@ class SemisApp extends StatelessWidget {
             fontWeight: FontWeight.w600,
           ),
         ),
-
         inputDecorationTheme: InputDecorationTheme(
           filled: true,
           fillColor: const Color(0xFFF3F7F5),
@@ -89,7 +93,6 @@ class SemisApp extends StatelessWidget {
             vertical: 16,
           ),
         ),
-
         elevatedButtonTheme: ElevatedButtonThemeData(
           style: ElevatedButton.styleFrom(
             backgroundColor: forest,
@@ -104,14 +107,11 @@ class SemisApp extends StatelessWidget {
             ),
           ),
         ),
-
-        floatingActionButtonTheme:
-            const FloatingActionButtonThemeData(
+        floatingActionButtonTheme: const FloatingActionButtonThemeData(
           backgroundColor: blue,
           foregroundColor: Colors.white,
         ),
       ),
-
       home: Builder(
         builder: (homeContext) => LoginScreen(
           onLogin: () {

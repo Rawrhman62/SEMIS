@@ -1,6 +1,7 @@
+
 import 'dart:convert';
 
-/// Model representing the authenticated user in SEMIS.
+/// Model pengguna yang berhasil diautentikasi di SEMIS.
 class AuthUser {
   final String id;
   final String name;
@@ -71,7 +72,8 @@ class AuthUser {
       accessToken: map['accessToken'] as String?,
       idToken: map['idToken'] as String?,
       loggedInAt: map['loggedInAt'] != null
-          ? DateTime.tryParse(map['loggedInAt'] as String) ?? DateTime.now()
+          ? DateTime.tryParse(map['loggedInAt'] as String) ??
+              DateTime.now()
           : DateTime.now(),
       isOffline: map['isOffline'] as bool? ?? false,
       hasDriveScope: map['hasDriveScope'] as bool? ?? false,
@@ -80,8 +82,11 @@ class AuthUser {
 
   String toJson() => jsonEncode(toMap());
 
-  factory AuthUser.fromJson(String source) =>
-      AuthUser.fromMap(jsonDecode(source) as Map<String, dynamic>);
+  factory AuthUser.fromJson(String source) {
+    return AuthUser.fromMap(
+      jsonDecode(source) as Map<String, dynamic>,
+    );
+  }
 }
 
 enum AuthStatus {
@@ -105,6 +110,6 @@ class AuthResult {
   });
 
   bool get isSuccess =>
-      status == AuthStatus.success || status == AuthStatus.offlineSuccess;
+      status == AuthStatus.success ||
+      status == AuthStatus.offlineSuccess;
 }
-

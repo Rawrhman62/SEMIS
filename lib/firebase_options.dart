@@ -44,38 +44,38 @@ class DefaultFirebaseOptions {
   }
 
   static const FirebaseOptions web = FirebaseOptions(
-    apiKey: 'AIzaSyAA6fS3Rd4au9ZYelcEHSOauJZn-bTcSjU',
-    appId: '1:534125603979:web:fa1a58e67d65562fcdf88e',
-    messagingSenderId: '534125603979',
-    projectId: 'semis-e3fa8',
-    authDomain: 'semis-e3fa8.firebaseapp.com',
-    storageBucket: 'semis-e3fa8.firebasestorage.app',
-    measurementId: 'G-1NQDWHPK9Z',
+    apiKey: 'AIzaSyD1jmFz_eVPkNHWT2P_B1qqQB-hQUUiLt0',
+    appId: '1:57585688606:web:edef88cd611ac666bb8e0f',
+    messagingSenderId: '57585688606',
+    projectId: 'semis-bfde3',
+    authDomain: 'semis-bfde3.firebaseapp.com',
+    storageBucket: 'semis-bfde3.firebasestorage.app',
+    measurementId: 'G-G6R416FY9C',
   );
 
   static const FirebaseOptions android = FirebaseOptions(
-    apiKey: 'AIzaSyC4SRdUeoNCEmsgm2R17O-WZDmPRAfF0u4',
-    appId: '1:534125603979:android:8fac4d801fc61dbfcdf88e',
-    messagingSenderId: '534125603979',
-    projectId: 'semis-e3fa8',
-    storageBucket: 'semis-e3fa8.firebasestorage.app',
+    apiKey: 'AIzaSyAh40hz5zOYD9n9FsjvIocM8FZ2EiXOlVo',
+    appId: '1:57585688606:android:6535bd0b5d5e8412bb8e0f',
+    messagingSenderId: '57585688606',
+    projectId: 'semis-bfde3',
+    storageBucket: 'semis-bfde3.firebasestorage.app',
   );
   static const FirebaseOptions ios = FirebaseOptions(
-    apiKey: 'AIzaSyAgJIgVVsFmkV6t5WCDmR-lDKLUvtw38x0',
-    appId: '1:534125603979:ios:524dd3aea1ec47b8cdf88e',
-    messagingSenderId: '534125603979',
-    projectId: 'semis-e3fa8',
-    storageBucket: 'semis-e3fa8.firebasestorage.app',
+    apiKey: 'AIzaSyBDoRYb6CKu2h37VOIgqyXoAqI5Z9GnAYk',
+    appId: '1:57585688606:ios:4f985cb7a2ae7dd2bb8e0f',
+    messagingSenderId: '57585688606',
+    projectId: 'semis-bfde3',
+    storageBucket: 'semis-bfde3.firebasestorage.app',
     iosBundleId: 'com.example.smartSelectriveMating',
   );
 
   static const FirebaseOptions windows = FirebaseOptions(
-    apiKey: 'AIzaSyAA6fS3Rd4au9ZYelcEHSOauJZn-bTcSjU',
-    appId: '1:534125603979:web:61e3ac95ed1d529ecdf88e',
-    messagingSenderId: '534125603979',
-    projectId: 'semis-e3fa8',
-    authDomain: 'semis-e3fa8.firebaseapp.com',
-    storageBucket: 'semis-e3fa8.firebasestorage.app',
-    measurementId: 'G-CECN5G7Z4N',
+    apiKey: 'AIzaSyD1jmFz_eVPkNHWT2P_B1qqQB-hQUUiLt0',
+    appId: '1:57585688606:web:01de534469338b87bb8e0f',
+    messagingSenderId: '57585688606',
+    projectId: 'semis-bfde3',
+    authDomain: 'semis-bfde3.firebaseapp.com',
+    storageBucket: 'semis-bfde3.firebasestorage.app',
+    measurementId: 'G-X7E5PHH43C',
   );
 }

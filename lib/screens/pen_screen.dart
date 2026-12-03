@@ -15,6 +15,7 @@ class _PenScreenState extends State<PenScreen> {
   List<Pen> _pens = [];
   Map<String, List<Livestock>> _sheepByPen = {};
   bool _isLoading = true;
+  String? _loadError;
 
   @override
   void initState() {
@@ -23,21 +24,20 @@ class _PenScreenState extends State<PenScreen> {
   }
 
   Future<void> _loadData() async {
-    setState(() => _isLoading = true);
-    final pens = await DatabaseHelper.instance.getAllPens();
-    final allSheep = await DatabaseHelper.instance.getAllLivestock();
-
-    final Map<String, List<Livestock>> grouped = {};
-    for (final p in pens) {
-      grouped[p.name] = allSheep.where((s) => s.pen == p.name).toList();
-    }
-
-    if (mounted) {
-      setState(() {
-        _pens = pens;
-        _sheepByPen = grouped;
-        _isLoading = false;
-      });
+    if (mounted) setState(() { _isLoading = true; _loadError = null; });
+    try {
+      final pens = await DatabaseHelper.instance.getAllPens();
+      final allSheep = await DatabaseHelper.instance.getAllLivestock();
+      final Map<String, List<Livestock>> grouped = {};
+      for (final p in pens) {
+        grouped[p.name] = allSheep.where((s) => s.pen == p.name).toList();
+      }
+      if (mounted) setState(() { _pens = pens; _sheepByPen = grouped; });
+    } catch (error, stackTrace) {
+      debugPrint('[PenScreen] Gagal memuat data: $error\n$stackTrace');
+      if (mounted) setState(() => _loadError = 'Data kandang gagal dimuat. Coba muat ulang.');
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -205,6 +205,8 @@ class _PenScreenState extends State<PenScreen> {
                 const SizedBox(height: 18),
                 if (_isLoading)
                   const Center(child: Padding(padding: EdgeInsets.all(32), child: CircularProgressIndicator()))
+                else if (_loadError != null)
+                  Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(children: [Text(_loadError!), TextButton.icon(onPressed: _loadData, icon: const Icon(Icons.refresh), label: const Text('Coba lagi'))])))
                 else if (_pens.isEmpty)
                   Container(
                     padding: const EdgeInsets.all(32),

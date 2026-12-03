@@ -46,3 +46,10 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Flutter generated files
+.dart_tool/
+build/
+
+# IDE settings
+.idea/

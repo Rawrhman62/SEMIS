@@ -15,6 +15,7 @@ class SyncService {
   final ValueNotifier<bool> isRefreshing = ValueNotifier(false);
 
   StreamSubscription<bool>? _connectivitySub;
+  Timer? _databaseSyncDebounce;
   bool _isInitialized = false;
 
   /// Mulai listening perubahan koneksi. Panggil sekali dari main.dart.
@@ -23,15 +24,17 @@ class SyncService {
 
     // Dengarkan perubahan status online dari AuthService
     AuthService.instance.isOnlineNotifier.addListener(_onConnectivityChanged);
+    AuthService.instance.currentUserNotifier.addListener(_onUserChanged);
+    DatabaseHelper.instance.changeRevision.addListener(_onLocalDatabaseChanged);
     _isInitialized = true;
     debugPrint('[Sync] SyncService initialized.');
 
     // Jika saat init sudah online, beri jeda agar render frame pertama tidak terganggu
     if (AuthService.instance.isOnlineNotifier.value) {
-      Future.delayed(const Duration(seconds: 2), () {
+      Future.delayed(const Duration(seconds: 2), () async {
         if (_isInitialized) {
-          _triggerSync();
-          triggerBackgroundRefresh();
+          await triggerBackgroundRefresh();
+          await _triggerSync();
         }
       });
     }
@@ -41,9 +44,28 @@ class SyncService {
     final isOnline = AuthService.instance.isOnlineNotifier.value;
     if (isOnline) {
       debugPrint('[Sync] Koneksi tersedia, memulai background sync...');
-      _triggerSync();
-      triggerBackgroundRefresh();
+      unawaited(() async {
+        await triggerBackgroundRefresh();
+        await _triggerSync();
+      }());
     }
+  }
+
+  void _onUserChanged() {
+    final user = AuthService.instance.currentUserNotifier.value;
+    if (user?.accessToken == null || !AuthService.instance.isOnlineNotifier.value) return;
+    unawaited(() async {
+      await triggerBackgroundRefresh();
+      await _triggerSync();
+    }());
+  }
+
+  void _onLocalDatabaseChanged() {
+    if (!_isInitialized) return;
+    _databaseSyncDebounce?.cancel();
+    _databaseSyncDebounce = Timer(const Duration(seconds: 2), () {
+      if (AuthService.instance.isOnlineNotifier.value) unawaited(_triggerSync());
+    });
   }
 
   /// Trigger sync manual (bisa dipanggil dari UI juga).
@@ -52,12 +74,20 @@ class SyncService {
   /// Background refresh: tarik data terbaru dari Drive ke local DB.
   Future<void> triggerBackgroundRefresh() async {
     if (isRefreshing.value) return;
+    if (isSyncing.value) {
+      while (isSyncing.value && _isInitialized) {
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      }
+      if (_isInitialized) await triggerBackgroundRefresh();
+      return;
+    }
     final user = AuthService.instance.currentUserNotifier.value;
     if (user == null || user.accessToken == null) return;
 
     isRefreshing.value = true;
     debugPrint('[Sync] Background refresh dimulai...');
     try {
+      await DriveService.instance.syncPrivateDatabase(user.accessToken!);
       await DriveService.instance.fetchAndRefreshLocalCache(user.accessToken!);
     } catch (e) {
       debugPrint('[Sync] Background refresh error: $e');
@@ -69,6 +99,13 @@ class SyncService {
   Future<void> _triggerSync() async {
     // Hindari sync ganda yang berjalan bersamaan
     if (isSyncing.value) return;
+    if (isRefreshing.value) {
+      while (isRefreshing.value && _isInitialized) {
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      }
+      if (_isInitialized) await _triggerSync();
+      return;
+    }
 
     final user = AuthService.instance.currentUserNotifier.value;
     if (user == null || user.accessToken == null) {
@@ -76,33 +113,28 @@ class SyncService {
       return;
     }
 
-    final pendingItems = await DatabaseHelper.instance.getPendingSync();
-    if (pendingItems.isEmpty) {
-      debugPrint('[Sync] Tidak ada data pending, skip sync.');
-      return;
-    }
-
     isSyncing.value = true;
     syncError.value = null;
-    debugPrint('[Sync] Mengunggah ${pendingItems.length} record ke Drive...');
-
     try {
-      final success = await DriveService.instance.uploadMaster(
-        accessToken: user.accessToken!,
-        pendingRecords: pendingItems,
-      );
-
-      if (success) {
-        // Tandai semua yang berhasil diunggah sebagai 'synced'
+      final pendingItems = await DatabaseHelper.instance.getPendingSync();
+      if (pendingItems.isNotEmpty) {
+        debugPrint('[Sync] Mengunggah ${pendingItems.length} record ke Google Drive...');
+        final success = await DriveService.instance.uploadMaster(
+          accessToken: user.accessToken!,
+          pendingRecords: pendingItems,
+        );
+        if (!success) {
+          syncError.value = 'Gagal mengunggah data ternak ke Google Drive.';
+          return;
+        }
         for (final item in pendingItems) {
           await DatabaseHelper.instance.markAsSynced(item.id);
         }
-        lastSyncedAt.value = DateTime.now();
-        debugPrint('[Sync] Sync selesai. ${pendingItems.length} record synced.');
-      } else {
-        syncError.value = 'Gagal mengunggah data ke Google Drive.';
-        debugPrint('[Sync] Upload gagal.');
       }
+
+      await DriveService.instance.syncPrivateDatabase(user.accessToken!);
+      lastSyncedAt.value = DateTime.now();
+      debugPrint('[Sync] Database akun pribadi berhasil disinkronkan.');
     } catch (e) {
       syncError.value = 'Error sinkronisasi: $e';
       debugPrint('[Sync] Error: $e');
@@ -113,7 +145,10 @@ class SyncService {
 
   void dispose() {
     _connectivitySub?.cancel();
+    _databaseSyncDebounce?.cancel();
     AuthService.instance.isOnlineNotifier.removeListener(_onConnectivityChanged);
+    AuthService.instance.currentUserNotifier.removeListener(_onUserChanged);
+    DatabaseHelper.instance.changeRevision.removeListener(_onLocalDatabaseChanged);
     isSyncing.dispose();
     lastSyncedAt.dispose();
     syncError.dispose();
