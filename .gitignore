@@ -53,3 +53,39 @@ build/
 
 # IDE settings
 .idea/
+
+# ─── TAMBAHAN UNTUK KEAMANAN & KEBERSIHAN PROYEK ───
+
+# File environment dan secret (SANGAT PENTING)
+.env
+.env.*
+*.env
+service-account.json
+google-services.json.secret
+GoogleService-Info.plist.secret
+
+# File keystore Android (JANGAN PERNAH DI-UPLOAD)
+*.jks
+*.keystore
+key.properties
+android/key.properties
+
+# File database lokal (jika ada yang ter-generate)
+*.db
+*.sqlite
+*.sqlite3
+semis_livestock.db
+
+# File log Flutter
+flutter_*.log
+crashlytics.log
+
+# macOS specific (jika Anda pakai Mac)
+macos/Pods/
+macos/.symlinks/
+macos/Flutter/ephemeral/
+
+# iOS specific
+ios/Pods/
+ios/.symlinks/
+ios/Flutter/ephemeral/

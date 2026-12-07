@@ -1,9 +1,9 @@
-
 import 'dart:async';
 import 'dart:io';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:google_sign_in/google_sign_in.dart';
@@ -24,62 +24,119 @@ class AuthService {
   static const String _storageKeyToken = 'semis_access_token';
   static const String _storageKeyDriveGranted = 'semis_drive_granted';
 
-  final FirebaseAuth _firebaseAuth = FirebaseAuth.instance;
-  final FlutterSecureStorage _secureStorage =
-      const FlutterSecureStorage();
+  // ─── LAZY FIREBASE AUTH ──────────────────────────────────────────────────
+  FirebaseAuth? _firebaseAuthCache;
+  FirebaseAuth get _firebaseAuth {
+    _firebaseAuthCache ??= FirebaseAuth.instance;
+    return _firebaseAuthCache!;
+  }
+
+  bool get isFirebaseAvailable {
+    try {
+      return Firebase.apps.isNotEmpty;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // ─── SECURE STORAGE (WEB PERSISTENCE FIX) ────────────────────────────────
+  // Tambahkan WebOptions agar menggunakan localStorage. Tanpa ini,
+  // flutter_secure_storage di web hanya menyimpan di memori (hilang saat refresh).
+  final FlutterSecureStorage _secureStorage = const FlutterSecureStorage(
+    webOptions: WebOptions(
+      dbName: 'SemisSecureStorage',
+      publicKey: 'SemisPublicKey',
+    ),
+  );
+
   final Connectivity _connectivity = Connectivity();
+  StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
 
-  StreamSubscription<List<ConnectivityResult>>?
-      _connectivitySubscription;
-
-  final ValueNotifier<bool> isOnlineNotifier =
-      ValueNotifier<bool>(true);
-
-  final ValueNotifier<AuthUser?> currentUserNotifier =
-      ValueNotifier<AuthUser?>(null);
+  final ValueNotifier<bool> isOnlineNotifier = ValueNotifier<bool>(true);
+  final ValueNotifier<AuthUser?> currentUserNotifier = ValueNotifier<AuthUser?>(null);
 
   bool _isInitialized = false;
   bool _googleInitialized = false;
+  bool _skipNetworkProbe = false;
 
-  /// Inisialisasi koneksi, Google Sign-In, dan sesi pengguna.
+  // ─── TEST HOOKS ────────────────────────────────────────────────────────────
+  @visibleForTesting
+  void enableTestMode() {
+    _skipNetworkProbe = true;
+    _isInitialized = false;
+    _googleInitialized = false;
+  }
+
+  @visibleForTesting
+  void resetForTesting() {
+    _isInitialized = false;
+    _googleInitialized = false;
+    _firebaseAuthCache = null;
+    currentUserNotifier.value = null;
+  }
+
+  // ─── INITIALIZE ────────────────────────────────────────────────────────────
   Future<void> initialize() async {
     if (_isInitialized) return;
 
-    isOnlineNotifier.value =
-        await checkInternetConnection(quick: true);
+    if (_skipNetworkProbe) {
+      isOnlineNotifier.value = true;
+    } else {
+      isOnlineNotifier.value = await checkInternetConnection(quick: true);
+    }
 
     try {
       _connectivitySubscription =
           _connectivity.onConnectivityChanged.listen((results) async {
-        final connected =
-            results.any((r) => r != ConnectivityResult.none);
-
+        final connected = results.any((r) => r != ConnectivityResult.none);
         if (!connected) {
           isOnlineNotifier.value = false;
         } else {
           isOnlineNotifier.value =
-              await checkInternetConnection();
+              _skipNetworkProbe ? true : await checkInternetConnection();
         }
       });
     } catch (e) {
       debugPrint('[AuthService] Connectivity listener: $e');
     }
 
-    // Firebase Auth adalah sumber identitas utama.
-    final firebaseUser = _firebaseAuth.currentUser;
-
-    if (firebaseUser != null) {
-      final user = _fromFirebaseUser(firebaseUser);
-      currentUserNotifier.value = user;
-      await saveSession(user);
-    } else {
-      final saved = await getSavedSession();
-      if (saved != null) {
-        currentUserNotifier.value = saved;
-      }
+    // ─── LOAD SESSION DARI STORAGE LOKAL DULU ─────────────────────────────
+    // Ini yang membuat login tersimpan walau aplikasi di-refresh.
+    final savedSession = await getSavedSession();
+    if (savedSession != null) {
+      currentUserNotifier.value = savedSession;
     }
 
-    // GoogleSignIn native tidak digunakan pada Flutter Web.
+    if (!isFirebaseAvailable) {
+      debugPrint('[AuthService] Firebase belum siap — mode offline.');
+      _isInitialized = true;
+      return;
+    }
+
+    try {
+      final firebaseUser = _firebaseAuth.currentUser;
+
+      if (firebaseUser != null) {
+        // Sinkronkan data sesi dengan Firebase Auth (jika ada)
+        final saved = await getSavedSession();
+        if (saved != null && saved.id == firebaseUser.uid) {
+          final user = _fromFirebaseUser(
+            firebaseUser,
+            accessToken: saved.accessToken,
+            hasDriveScope: saved.hasDriveScope,
+          );
+          currentUserNotifier.value = user;
+          await saveSession(user);
+        } else {
+          final user = _fromFirebaseUser(firebaseUser);
+          currentUserNotifier.value = user;
+          await saveSession(user);
+        }
+      }
+    } catch (e) {
+      debugPrint('[AuthService] Firebase session sync error: $e');
+    }
+
     if (!kIsWeb) {
       try {
         await GoogleSignIn.instance.initialize();
@@ -92,14 +149,12 @@ class AuthService {
     _isInitialized = true;
   }
 
-  Future<bool> checkInternetConnection({
-    bool quick = false,
-  }) async {
+  Future<bool> checkInternetConnection({bool quick = false}) async {
+    if (_skipNetworkProbe) return true;
+
     try {
       final results = await _connectivity.checkConnectivity();
-
-      if (results.isEmpty ||
-          results.every((r) => r == ConnectivityResult.none)) {
+      if (results.isEmpty || results.every((r) => r == ConnectivityResult.none)) {
         return false;
       }
     } catch (e) {
@@ -111,9 +166,7 @@ class AuthService {
     try {
       final result = await InternetAddress.lookup('google.com')
           .timeout(const Duration(seconds: 3));
-
-      return result.isNotEmpty &&
-          result.first.rawAddress.isNotEmpty;
+      return result.isNotEmpty && result.first.rawAddress.isNotEmpty;
     } catch (_) {
       return false;
     }
@@ -139,23 +192,19 @@ class AuthService {
     );
   }
 
+  // ─── SESSION PERSISTENCE ───────────────────────────────────────────────────
   Future<AuthUser?> getSavedSession() async {
     try {
-      final raw = await _secureStorage.read(
-        key: _storageKeySession,
-      );
-
+      final raw = await _secureStorage.read(key: _storageKeySession);
       if (raw == null || raw.isEmpty) return null;
 
       final user = AuthUser.fromJson(raw);
-
       if (user.id.isEmpty) {
         await clearSession();
         return null;
       }
 
       final age = DateTime.now().difference(user.loggedInAt);
-
       if (age.isNegative || age.inDays > 60) {
         await clearSession();
         return null;
@@ -201,24 +250,28 @@ class AuthService {
     } catch (e) {
       debugPrint('[AuthService] Clear session: $e');
     }
-
     currentUserNotifier.value = null;
   }
 
-  /// Login menggunakan Email dan Password.
+  // ─── EMAIL AUTH ────────────────────────────────────────────────────────────
   Future<AuthResult> signInWithEmail({
     required String email,
     required String password,
   }) async {
+    if (!isFirebaseAvailable) {
+      return const AuthResult(
+        status: AuthStatus.error,
+        message: 'Firebase belum siap. Restart aplikasi.',
+      );
+    }
+
     try {
-      final credential =
-          await _firebaseAuth.signInWithEmailAndPassword(
+      final credential = await _firebaseAuth.signInWithEmailAndPassword(
         email: email.trim(),
         password: password,
       );
 
       final firebaseUser = credential.user;
-
       if (firebaseUser == null) {
         return const AuthResult(
           status: AuthStatus.error,
@@ -226,7 +279,14 @@ class AuthService {
         );
       }
 
-      final user = _fromFirebaseUser(firebaseUser);
+      final previous = await getSavedSession();
+      final keepToken = previous != null && previous.id == firebaseUser.uid;
+
+      final user = _fromFirebaseUser(
+        firebaseUser,
+        accessToken: keepToken ? previous.accessToken : null,
+        hasDriveScope: keepToken ? previous.hasDriveScope : false,
+      );
       await saveSession(user);
       currentUserNotifier.value = user;
 
@@ -249,21 +309,25 @@ class AuthService {
     }
   }
 
-  /// Mendaftarkan akun baru menggunakan Email dan Password.
   Future<AuthResult> registerWithEmail({
     required String name,
     required String email,
     required String password,
   }) async {
+    if (!isFirebaseAvailable) {
+      return const AuthResult(
+        status: AuthStatus.error,
+        message: 'Firebase belum siap. Restart aplikasi.',
+      );
+    }
+
     try {
-      final credential =
-          await _firebaseAuth.createUserWithEmailAndPassword(
+      final credential = await _firebaseAuth.createUserWithEmailAndPassword(
         email: email.trim(),
         password: password,
       );
 
       final firebaseUser = credential.user;
-
       if (firebaseUser == null) {
         return const AuthResult(
           status: AuthStatus.error,
@@ -275,7 +339,6 @@ class AuthService {
       await firebaseUser.reload();
 
       final updatedUser = _firebaseAuth.currentUser;
-
       if (updatedUser == null) {
         return const AuthResult(
           status: AuthStatus.error,
@@ -306,16 +369,20 @@ class AuthService {
     }
   }
 
-  /// Login Google. Web menggunakan Firebase popup,
-  /// Android menggunakan Google Sign-In native.
+  // ─── GOOGLE AUTH ───────────────────────────────────────────────────────────
   Future<AuthResult> signInWithGoogle() async {
+    if (!isFirebaseAvailable) {
+      return const AuthResult(
+        status: AuthStatus.error,
+        message: 'Firebase belum siap. Restart aplikasi.',
+      );
+    }
+
     try {
-      final online = await checkInternetConnection();
+      final online = _skipNetworkProbe ? true : await checkInternetConnection();
       isOnlineNotifier.value = online;
 
-      if (!online) {
-        return signInOffline();
-      }
+      if (!online) return signInOffline();
 
       UserCredential credential;
       String? driveAccessToken;
@@ -323,9 +390,18 @@ class AuthService {
 
       if (kIsWeb) {
         final provider = GoogleAuthProvider()
-          ..addScope('email');
+          ..addScope('email')
+          ..addScope('https://www.googleapis.com/auth/drive.file')
+          ..addScope('https://www.googleapis.com/auth/drive.appdata');
 
-        credential = await _firebaseAuth.signInWithPopup(provider);
+        final userCred = await _firebaseAuth.signInWithPopup(provider);
+        credential = userCred;
+
+        final oauthCred = userCred.credential;
+        if (oauthCred is OAuthCredential) {
+          driveAccessToken = oauthCred.accessToken;
+          driveGranted = driveAccessToken != null && driveAccessToken!.isNotEmpty;
+        }
       } else {
         if (!_googleInitialized) {
           await GoogleSignIn.instance.initialize();
@@ -335,52 +411,37 @@ class AuthService {
         if (!GoogleSignIn.instance.supportsAuthenticate()) {
           return const AuthResult(
             status: AuthStatus.error,
-            message:
-                'Google Sign-In tidak didukung pada platform ini. '
-                'Jalankan SEMIS melalui Chrome/Edge atau perangkat Android.',
+            message: 'Google Sign-In tidak didukung pada platform ini.',
           );
         }
 
-        final account =
-            await GoogleSignIn.instance.authenticate();
-
+        final account = await GoogleSignIn.instance.authenticate();
         final googleAuthentication = account.authentication;
 
         if (googleAuthentication.idToken == null) {
           return const AuthResult(
             status: AuthStatus.error,
-            message:
-                'Google tidak memberikan ID token. Periksa konfigurasi OAuth Android.',
+            message: 'Google tidak memberikan ID token.',
           );
         }
 
-        final googleCredential =
-            GoogleAuthProvider.credential(
+        final googleCredential = GoogleAuthProvider.credential(
           idToken: googleAuthentication.idToken,
         );
 
-        credential = await _firebaseAuth.signInWithCredential(
-          googleCredential,
-        );
+        credential = await _firebaseAuth.signInWithCredential(googleCredential);
 
-        // Izin Drive terpisah dari autentikasi Firebase.
         try {
           final authorization =
-              await account.authorizationClient.authorizeScopes(
-            driveScopes,
-          );
-
+              await account.authorizationClient.authorizeScopes(driveScopes);
           driveAccessToken = authorization.accessToken;
           driveGranted = driveAccessToken.isNotEmpty;
         } catch (e) {
-          debugPrint(
-            '[AuthService] Izin Google Drive belum diberikan: $e',
-          );
+          debugPrint('[AuthService] Izin Google Drive belum diberikan: $e');
         }
       }
 
       final firebaseUser = credential.user;
-
       if (firebaseUser == null) {
         return const AuthResult(
           status: AuthStatus.error,
@@ -401,7 +462,7 @@ class AuthService {
         status: AuthStatus.success,
         message: driveGranted
             ? 'Login Google berhasil dan izin Google Drive tersedia.'
-            : 'Login Google berhasil. Izin Google Drive dapat diaktifkan saat fitur backup digunakan.',
+            : 'Login Google berhasil.',
         user: user,
       );
     } on GoogleSignInException catch (e) {
@@ -411,9 +472,7 @@ class AuthService {
           message: 'Login Google dibatalkan.',
         );
       }
-
       debugPrint('[AuthService] Google Sign-In: $e');
-
       return AuthResult(
         status: AuthStatus.error,
         message: 'Login Google gagal: ${e.description ?? e.code.name}',
@@ -425,24 +484,21 @@ class AuthService {
       );
     } catch (e) {
       debugPrint('[AuthService] Google login error: $e');
-
       return const AuthResult(
         status: AuthStatus.error,
-        message:
-            'Login Google gagal. Periksa konfigurasi Firebase dan koneksi internet.',
+        message: 'Login Google gagal. Periksa konfigurasi Firebase.',
       );
     }
   }
 
-  /// Login offline hanya untuk sesi yang pernah berhasil dibuat.
+  // ─── OFFLINE AUTH ──────────────────────────────────────────────────────────
   Future<AuthResult> signInOffline() async {
     final cached = await getSavedSession();
 
     if (cached == null) {
       return const AuthResult(
         status: AuthStatus.offlineNoSession,
-        message:
-            'Belum ada sesi login tersimpan. Hubungkan internet dan login terlebih dahulu.',
+        message: 'Belum ada sesi login tersimpan.',
       );
     }
 
@@ -456,19 +512,19 @@ class AuthService {
     );
   }
 
-  /// Keluar dari Firebase dan menghapus sesi lokal.
+  // ─── SIGN OUT ──────────────────────────────────────────────────────────────
   Future<void> signOut() async {
-    try {
-      await _firebaseAuth.signOut();
-    } catch (e) {
-      debugPrint('[AuthService] Firebase sign out: $e');
+    if (isFirebaseAvailable) {
+      try {
+        await _firebaseAuth.signOut();
+      } catch (e) {
+        debugPrint('[AuthService] Firebase sign out: $e');
+      }
     }
 
-    if (!kIsWeb) {
+    if (!kIsWeb && _googleInitialized) {
       try {
-        if (_googleInitialized) {
-          await GoogleSignIn.instance.signOut();
-        }
+        await GoogleSignIn.instance.signOut();
       } catch (e) {
         debugPrint('[AuthService] Google sign out: $e');
       }
@@ -500,6 +556,12 @@ class AuthService {
         return 'Metode login belum diaktifkan di Firebase Console.';
       case 'popup-closed-by-user':
         return 'Jendela login Google ditutup sebelum selesai.';
+      case 'popup-blocked':
+        return 'Popup login diblokir browser. Izinkan popup untuk situs ini.';
+      case 'unauthorized-domain':
+        return 'Domain ini belum diizinkan di Firebase Console.';
+      case 'account-exists-with-different-credential':
+        return 'Email ini sudah terdaftar dengan metode login lain.';
       default:
         return e.message ?? 'Autentikasi gagal (${e.code}).';
     }
