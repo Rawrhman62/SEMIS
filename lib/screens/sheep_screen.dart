@@ -12,15 +12,28 @@ class SheepScreen extends StatefulWidget {
 
   static Future<void> showAddDialog(BuildContext context,
       [VoidCallback? onSaved]) async {
+    // Syarat: Peternak harus memiliki minimal satu kandang.
+    final pens = await DatabaseHelper.instance.getAllPens();
+    if (pens.isEmpty) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Silakan tambahkan data kandang terlebih dahulu sebelum menambahkan domba.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    if (!context.mounted) return;
     final result = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => const _LivestockForm(),
     );
-    if (result == true) {
-      onSaved?.call();
-    }
+    if (result == true) onSaved?.call();
   }
 
   @override
@@ -91,6 +104,23 @@ class _SheepScreenState extends State<SheepScreen> {
       }).toList();
 
   Future<void> _showForm([Livestock? existing]) async {
+    // Pemeriksaan dilakukan saat membuka form tambah, bukan hanya di UI.
+    if (existing == null) {
+      final pens = await DatabaseHelper.instance.getAllPens();
+      if (!mounted) return;
+      if (pens.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Silakan tambahkan data kandang terlebih dahulu sebelum menambahkan domba.',
+            ),
+          ),
+        );
+        return;
+      }
+    }
+
+    if (!mounted) return;
     final result = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -1186,7 +1216,8 @@ class _LivestockFormState extends State<_LivestockForm> {
   String _species = 'Domba';
   String _sex = 'Jantan';
   String _healthStatus = 'Sehat';
-  String _selectedPen = 'Kandang A';
+  String _selectedPen = '';
+  bool _isLoadingPens = true;
   String? _selectedSireId;
   String? _selectedDamId;
   DateTime _birthDate = DateTime.now().subtract(const Duration(days: 365));
@@ -1220,15 +1251,25 @@ class _LivestockFormState extends State<_LivestockForm> {
   }
 
   Future<void> _loadPens() async {
-    final pens = await DatabaseHelper.instance.getAllPens();
-    if (mounted) {
+    try {
+      final pens = await DatabaseHelper.instance.getAllPens();
+      if (!mounted) return;
       setState(() {
         _availablePens = pens;
-        if (pens.isNotEmpty &&
-            !_availablePens.any((p) => p.name == _selectedPen)) {
+        if (pens.isNotEmpty && !pens.any((p) => p.name == _selectedPen)) {
           _selectedPen = pens.first.name;
         }
       });
+    } catch (error, stackTrace) {
+      debugPrint('[LivestockForm] Gagal memuat kandang: $error\n$stackTrace');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+              content: Text('Data kandang gagal dimuat. Coba lagi.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isLoadingPens = false);
     }
   }
 
@@ -1243,9 +1284,39 @@ class _LivestockFormState extends State<_LivestockForm> {
   }
 
   Future<void> _save() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (_isSaving || _isLoadingPens) return;
     setState(() => _isSaving = true);
     try {
+      // Ambil ulang data kandang agar kandang yang sudah dihapus tidak dapat dipilih.
+      final latestPens = await DatabaseHelper.instance.getAllPens();
+      if (latestPens.isEmpty) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Data domba tidak dapat disimpan. Tambahkan kandang terlebih dahulu.',
+              ),
+            ),
+          );
+        }
+        return;
+      }
+      if (!latestPens.any((pen) => pen.name == _selectedPen)) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Pilih kandang yang masih terdaftar.'),
+            ),
+          );
+          setState(() {
+            _availablePens = latestPens;
+            _selectedPen = latestPens.first.name;
+          });
+        }
+        return;
+      }
+      if (!_formKey.currentState!.validate()) return;
+
       final isEdit = widget.existing != null;
       final id = _idCtrl.text.trim();
       if (!isEdit &&
@@ -1399,17 +1470,35 @@ class _LivestockFormState extends State<_LivestockForm> {
                     const SizedBox(width: 10),
                     Expanded(
                       child: DropdownButtonFormField<String>(
-                        value: _selectedPen,
-                        decoration: const InputDecoration(labelText: 'Kandang'),
-                        items: (_availablePens.isEmpty
-                                ? ['Kandang A', 'Kandang B', 'Kandang C']
-                                : _availablePens.map((p) => p.name).toList())
-                            .map((p) => DropdownMenuItem(
-                                value: p,
-                                child: Text(p,
-                                    style: const TextStyle(fontSize: 13))))
+                        value: _availablePens.any((p) => p.name == _selectedPen)
+                            ? _selectedPen
+                            : null,
+                        decoration: const InputDecoration(
+                          labelText: 'Kandang *',
+                          helperText: 'Pilih kandang yang sudah terdaftar',
+                        ),
+                        items: _availablePens
+                            .map((pen) => DropdownMenuItem<String>(
+                                  value: pen.name,
+                                  child: Text(
+                                    pen.name,
+                                    style: const TextStyle(fontSize: 13),
+                                  ),
+                                ))
                             .toList(),
-                        onChanged: (v) => setState(() => _selectedPen = v!),
+                        validator: (value) {
+                          if (value == null || value.isEmpty) {
+                            return 'Kandang wajib dipilih';
+                          }
+                          return null;
+                        },
+                        onChanged: _isLoadingPens
+                            ? null
+                            : (value) {
+                                if (value != null) {
+                                  setState(() => _selectedPen = value);
+                                }
+                              },
                       ),
                     ),
                   ]),
@@ -1517,7 +1606,11 @@ class _LivestockFormState extends State<_LivestockForm> {
                         shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(14)),
                       ),
-                      onPressed: _isSaving ? null : _save,
+                      onPressed: (_isSaving ||
+                              _isLoadingPens ||
+                              _availablePens.isEmpty)
+                          ? null
+                          : _save,
                       child: _isSaving
                           ? const SizedBox(
                               height: 20,
