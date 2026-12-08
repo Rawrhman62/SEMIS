@@ -19,6 +19,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   List<Livestock> _allLivestock = [];
   List<Pen> _allPens = [];
   List<BreedingRecord> _breedingRecords = [];
+  List<Livestock> _readyToBreed = []; // Fitur Notifikasi Siap Kawin
   bool _isLoading = true;
   String? _loadError;
 
@@ -48,12 +49,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
         DatabaseHelper.instance.getAllLivestock(),
         DatabaseHelper.instance.getAllPens(),
         DatabaseHelper.instance.getAllBreedingRecords(),
+        DatabaseHelper.instance.getReadyToBreedLivestock(), // Ambil data siap kawin
       ]);
       if (mounted) {
         setState(() {
           _allLivestock = results[0] as List<Livestock>;
           _allPens = results[1] as List<Pen>;
           _breedingRecords = results[2] as List<BreedingRecord>;
+          _readyToBreed = results[3] as List<Livestock>;
         });
       }
     } catch (error, stackTrace) {
@@ -103,6 +106,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
               'Program Pemuliaan',
               pregnantCount > 0 ? '$pregnantCount indukan saat ini dalam kondisi bunting.' : 'Tidak ada indukan bunting saat ini.',
               const Color(0xFF2563EB),
+            ),
+            const SizedBox(height: 12),
+            // ─── NOTIFIKASI SIAP KAWIN ───
+            _notificationItem(
+              Icons.warning_amber_rounded,
+              'Waktunya Dikawinkan!',
+              _readyToBreed.isNotEmpty 
+                  ? '${_readyToBreed.length} domba betina sudah cukup umur dan siap dikawinkan.'
+                  : 'Belum ada domba betina yang siap kawin saat ini.',
+              _readyToBreed.isNotEmpty ? const Color(0xFFD97706) : const Color(0xFF16A34A),
             ),
             const SizedBox(height: 12),
             _notificationItem(
@@ -266,7 +279,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         ),
                         IconButton(
                           onPressed: _showNotificationDialog,
-                          icon: const Icon(Icons.notifications_none_rounded, color: green),
+                          icon: Badge(
+                            isLabelVisible: _readyToBreed.isNotEmpty,
+                            label: Text('${_readyToBreed.length}'),
+                            backgroundColor: Colors.red,
+                            child: const Icon(Icons.notifications_none_rounded, color: green),
+                          ),
                           tooltip: 'Aktivitas & Notifikasi',
                         ),
                       ],

@@ -26,9 +26,7 @@ class DatabaseHelper {
   static const String tableUsers = 'users';
   static const String _tableCloudState = 'cloud_record_state';
 
-  /// Emits after local edits so the signed-in user's private Drive copy stays current.
   final ValueNotifier<int> changeRevision = ValueNotifier<int>(0);
-
   void _notifyChanged() => changeRevision.value++;
 
   Database? _db;
@@ -40,7 +38,6 @@ class DatabaseHelper {
 
   // ─── FIREBASE USER & UID GUARD ────────────────────────────────────────────
 
-  /// Mendapatkan UID user yang sedang login untuk isolasi data.
   String get _currentUid {
     final uid = firebase_auth.FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) {
@@ -195,7 +192,6 @@ class DatabaseHelper {
   // ─── LIVESTOCK CRUD ────────────────────────────────────────────────────────
 
   Future<void> insertLivestock(Livestock livestock) async {
-    // Validasi kandang hanya untuk input manual dari UI.
     final pens = await getAllPens();
     if (pens.isEmpty) {
       throw StateError('Tambahkan kandang terlebih dahulu sebelum menambahkan domba.');
@@ -216,7 +212,7 @@ class DatabaseHelper {
                   updatedAt: DateTime.now(),
                 )
                 .toMap(),
-            'owner_uid': _currentUid, // Isolasi data
+            'owner_uid': _currentUid,
           })
           .timeout(const Duration(seconds: 12));
       _notifyChanged();
@@ -238,7 +234,7 @@ class DatabaseHelper {
   }
 
   Future<void> upsertLivestockFromCloud(Livestock livestock) async {
-    if (kIsWeb) return; // Web: Firestore = sumber utama
+    if (kIsWeb) return;
     final db = await database;
     await db.insert(
       tableLivestock,
@@ -254,7 +250,7 @@ class DatabaseHelper {
       await _ensureFirebaseUser();
       final snapshot = await FirebaseFirestore.instance
           .collection('livestock')
-          .where('owner_uid', isEqualTo: _currentUid) // Isolasi data
+          .where('owner_uid', isEqualTo: _currentUid)
           .get();
       return snapshot.docs
           .map((doc) => Livestock.fromMap({...doc.data(), 'id': doc.id}))
@@ -281,7 +277,6 @@ class DatabaseHelper {
           .get();
       final data = doc.data();
       if (data == null) return null;
-      // Pastikan hanya pemilik yang bisa akses
       if (data['owner_uid'] != _currentUid) return null;
       
       final animal = Livestock.fromMap({...data, 'id': doc.id});
@@ -417,7 +412,6 @@ class DatabaseHelper {
         ...record.toMap(),
         'owner_uid': _currentUid,
       });
-      // Update status domba
       await FirebaseFirestore.instance.collection('livestock').doc(record.livestockId).update({
         'health_status': record.condition,
         'updated_at': DateTime.now().toIso8601String(),
@@ -729,6 +723,63 @@ class DatabaseHelper {
     await db.delete(tableUsers, where: 'id = ?', whereArgs: [id]);
     await _markCloudChanged(tableUsers, id, deleted: true);
     _notifyChanged();
+  }
+
+  // ─── INBREEDING & USIA KAWIN (FITUR BARU) ────────────────────────────────
+
+  Future<Set<String>> _getAncestors(String animalId, int depth) async {
+    if (depth <= 0 || animalId.isEmpty) return {};
+
+    final animal = await getLivestockById(animalId);
+    if (animal == null) return {};
+
+    final ancestors = <String>{};
+    if (animal.sireId != null && animal.sireId!.isNotEmpty) {
+      ancestors.add(animal.sireId!);
+      ancestors.addAll(await _getAncestors(animal.sireId!, depth - 1));
+    }
+    if (animal.damId != null && animal.damId!.isNotEmpty) {
+      ancestors.add(animal.damId!);
+      ancestors.addAll(await _getAncestors(animal.damId!, depth - 1));
+    }
+    return ancestors;
+  }
+
+  Future<bool> isInbreeding(String sireId, String damId) async {
+    if (sireId == damId) return true;
+    final sireAncestors = await _getAncestors(sireId, 3);
+    final damAncestors = await _getAncestors(damId, 3);
+
+    if (damAncestors.contains(sireId) || sireAncestors.contains(damId)) return true;
+
+    final sharedAncestors = sireAncestors.intersection(damAncestors);
+    return sharedAncestors.isNotEmpty;
+  }
+
+  bool isMatureEnough(Livestock animal) {
+    final ageInDays = DateTime.now().difference(animal.birthDate).inDays;
+    if (animal.sex == 'Jantan') {
+      return ageInDays >= 300; 
+    } else {
+      return ageInDays >= 240; 
+    }
+  }
+
+  Future<List<Livestock>> getReadyToBreedLivestock() async {
+    final allLivestock = await getAllLivestock();
+    final breedingRecords = await getAllBreedingRecords();
+
+    final pregnantDamIds = breedingRecords
+        .where((b) => b.status == 'Bunting' || b.status == 'Kawin')
+        .map((b) => b.damId)
+        .toSet();
+
+    return allLivestock.where((animal) {
+      if (animal.sex != 'Betina') return false;
+      if (!isMatureEnough(animal)) return false;
+      if (pregnantDamIds.contains(animal.id)) return false;
+      return true;
+    }).toList();
   }
 
   // ─── CLOUD SNAPSHOT (Drive - Mobile Only) ──────────────────────────────────

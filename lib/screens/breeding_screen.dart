@@ -47,12 +47,12 @@ class _BreedingScreenState extends State<BreedingScreen> {
   }
 
   void _showAddBreedingDialog() {
-    final males = _allSheep.where((s) => s.sex == 'Jantan').toList();
-    final females = _allSheep.where((s) => s.sex == 'Betina').toList();
+    final males = _allSheep.where((s) => s.sex == 'Jantan' && DatabaseHelper.instance.isMatureEnough(s)).toList();
+    final females = _allSheep.where((s) => s.sex == 'Betina' && DatabaseHelper.instance.isMatureEnough(s)).toList();
 
     if (males.isEmpty || females.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Dibutuhkan minimal 1 pejantan dan 1 betina untuk mencatat perkawinan.')),
+        const SnackBar(content: Text('Belum ada pejantan/betina yang cukup umur (min. 8 bulan) untuk dikawinkan.')),
       );
       return;
     }
@@ -77,14 +77,20 @@ class _BreedingScreenState extends State<BreedingScreen> {
                 DropdownButtonFormField<String>(
                   value: selectedSire,
                   decoration: const InputDecoration(labelText: 'Pejantan (Sire) *'),
-                  items: males.map((m) => DropdownMenuItem(value: m.id, child: Text('${m.name} (${m.id})', style: const TextStyle(fontSize: 13)))).toList(),
+                  items: males.map((m) {
+                    final umurBulan = (DateTime.now().difference(m.birthDate).inDays / 30).floor();
+                    return DropdownMenuItem(value: m.id, child: Text('${m.name} (${m.id} • $umurBulan bln)', style: const TextStyle(fontSize: 13)));
+                  }).toList(),
                   onChanged: (v) => setDialogState(() => selectedSire = v!),
                 ),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
                   value: selectedDam,
                   decoration: const InputDecoration(labelText: 'Induk Betina (Dam) *'),
-                  items: females.map((f) => DropdownMenuItem(value: f.id, child: Text('${f.name} (${f.id})', style: const TextStyle(fontSize: 13)))).toList(),
+                  items: females.map((f) {
+                    final umurBulan = (DateTime.now().difference(f.birthDate).inDays / 30).floor();
+                    return DropdownMenuItem(value: f.id, child: Text('${f.name} (${f.id} • $umurBulan bln)', style: const TextStyle(fontSize: 13)));
+                  }).toList(),
                   onChanged: (v) => setDialogState(() => selectedDam = v!),
                 ),
                 const SizedBox(height: 12),
@@ -150,6 +156,28 @@ class _BreedingScreenState extends State<BreedingScreen> {
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
               onPressed: () async {
+                final isIncest = await DatabaseHelper.instance.isInbreeding(selectedSire, selectedDam);
+                if (isIncest) {
+                  if (ctx.mounted) {
+                    ScaffoldMessenger.of(ctx).showSnackBar(
+                      const SnackBar(
+                        content: Row(
+                          children: [
+                            Icon(Icons.warning_amber_rounded, color: Colors.white),
+                            SizedBox(width: 8),
+                            Expanded(
+                              child: Text('Peringatan: Kedua domba memiliki hubungan darah (Inbreeding). Silakan pilih pasangan lain.'),
+                            ),
+                          ],
+                        ),
+                        backgroundColor: Color(0xFFB91C1C),
+                        behavior: SnackBarBehavior.floating,
+                      ),
+                    );
+                  }
+                  return;
+                }
+
                 final rec = BreedingRecord(
                   id: 'BRD-${const Uuid().v4().substring(0, 6).toUpperCase()}',
                   sireId: selectedSire,

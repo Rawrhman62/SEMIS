@@ -138,7 +138,6 @@ class _LoginScreenState extends State<LoginScreen> {
 
     if (result.isSuccess) {
       _showMessage(result.message, isError: false);
-      // Navigasi ke MainShell via callback di main.dart
       widget.onLogin();
       return;
     }
@@ -259,8 +258,6 @@ class _LoginScreenState extends State<LoginScreen> {
       ),
     );
   }
-
-  // ─── WIDGET BUILDERS ───────────────────────────────────────────────────────
 
   Widget _networkBadge() {
     return Container(
